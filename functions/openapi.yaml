@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Acquire Property Intelligence Sandbox
-  version: 1.1.0
+  version: 1.2.0
   description: Fictional property records and assumption-based calculations alongside published NSW postcode benchmarks. Money is in Australian dollars and rates are percentages.
 servers:
   - url: https://sandbox-zgwwwrb4wq-ts.a.run.app
@@ -33,11 +33,15 @@ paths:
                 properties:
                   meta:
                     type: object
-                    required: [dataset, dataOrigin, currency]
+                    required: [dataset, dataOrigin, currency, checkedAt]
                     properties:
                       dataset: {const: nsw-dcj-postcode-benchmarks}
                       dataOrigin: {const: government_aggregate}
                       currency: {const: AUD}
+                      checkedAt:
+                        type: [string, 'null']
+                        format: date-time
+                        description: When Firebase last verified both official releases. Null identifies the bundled fallback.
                   data:
                     type: object
                     required: [results]
@@ -102,7 +106,7 @@ paths:
                     allOf:
                       - $ref: '#/components/schemas/PropertySummary'
                       - type: object
-                        required: [propertyType, bedrooms, bathrooms, landAreaSquareMetres, snapshotDate, pricingAssumptions, marketBenchmark]
+                        required: [propertyType, bedrooms, bathrooms, landAreaSquareMetres, snapshotDate, pricingAssumptions, marketBenchmark, matchedRentBenchmark, marketBenchmarkCheckedAt]
                         properties:
                           propertyType: {type: string}
                           bedrooms: {type: integer}
@@ -113,6 +117,8 @@ paths:
                             anyOf:
                               - $ref: '#/components/schemas/MarketBenchmark'
                               - {type: 'null'}
+                          matchedRentBenchmark: {$ref: '#/components/schemas/MatchedRentBenchmark'}
+                          marketBenchmarkCheckedAt: {type: [string, 'null'], format: date-time}
                           pricingAssumptions:
                             type: object
                             required: [purchasePrice, resalePrice, weeklyRent, source]
@@ -163,7 +169,7 @@ paths:
                   meta: {$ref: '#/components/schemas/Metadata'}
                   data:
                     type: object
-                    required: [propertyId, strategy, methodology, inputs, assumptionSources, result, marketBenchmark]
+                    required: [propertyId, strategy, methodology, inputs, assumptionSources, result, marketBenchmark, matchedRentBenchmark, marketBenchmarkCheckedAt]
                     properties:
                       propertyId: {type: string}
                       strategy: {enum: [resale, rental]}
@@ -173,6 +179,8 @@ paths:
                         anyOf:
                           - $ref: '#/components/schemas/MarketBenchmark'
                           - {type: 'null'}
+                      matchedRentBenchmark: {$ref: '#/components/schemas/MatchedRentBenchmark'}
+                      marketBenchmarkCheckedAt: {type: [string, 'null'], format: date-time}
                       inputs:
                         anyOf:
                           - $ref: '#/components/schemas/ResaleAssumptions'
@@ -221,7 +229,7 @@ components:
         currency: {const: AUD}
     MarketBenchmark:
       type: object
-      required: [locality, postcode, state, geography, currency, source, sale, rent]
+      required: [locality, postcode, state, geography, currency, source, sale, rent, salesByTitle, rentsByDwelling]
       properties:
         locality: {type: string, example: Orange}
         postcode: {type: string, example: '2800'}
@@ -238,28 +246,53 @@ components:
             license: {type: string}
             licenseUrl: {type: string, format: uri}
         sale:
-          allOf:
-            - $ref: '#/components/schemas/BenchmarkSeries'
-            - type: object
-              required: [median, firstQuartile, thirdQuartile, salesCount]
-              properties:
-                dwellingType: {const: Non-strata}
-                median: {type: number, example: 765000}
-                firstQuartile: {type: number}
-                thirdQuartile: {type: number}
-                salesCount: {type: integer, minimum: 1}
+          description: Headline postcode non-strata sale series.
+          $ref: '#/components/schemas/SaleBenchmark'
         rent:
-          allOf:
-            - $ref: '#/components/schemas/BenchmarkSeries'
-            - type: object
-              required: [bedrooms, medianWeekly, firstQuartileWeekly, thirdQuartileWeekly, newBondsCount]
-              properties:
-                dwellingType: {const: House}
-                bedrooms: {const: 3}
-                medianWeekly: {type: number, example: 570}
-                firstQuartileWeekly: {type: number}
-                thirdQuartileWeekly: {type: number}
-                newBondsCount: {type: integer, minimum: 1}
+          description: Headline postcode three-bedroom house series.
+          $ref: '#/components/schemas/RentBenchmark'
+        salesByTitle:
+          type: array
+          items: {$ref: '#/components/schemas/SaleBenchmark'}
+        rentsByDwelling:
+          type: array
+          items: {$ref: '#/components/schemas/RentBenchmark'}
+    SaleBenchmark:
+      allOf:
+        - $ref: '#/components/schemas/BenchmarkSeries'
+        - type: object
+          required: [median, firstQuartile, thirdQuartile, salesCount]
+          properties:
+            dwellingType: {enum: [All dwellings, Non-strata, Strata]}
+            median: {type: number, example: 775000}
+            firstQuartile: {type: number}
+            thirdQuartile: {type: number}
+            salesCount:
+              type: [integer, 'null']
+              minimum: 11
+              description: Null indicates a published median from a small sample with the exact count withheld.
+    RentBenchmark:
+      allOf:
+        - $ref: '#/components/schemas/BenchmarkSeries'
+        - type: object
+          required: [bedrooms, medianWeekly, firstQuartileWeekly, thirdQuartileWeekly, newBondsCount]
+          properties:
+            dwellingType: {enum: [House, Townhouse, Flat/Unit]}
+            bedrooms:
+              enum: [0, 1, 2, 3, '4+', null]
+              description: Zero is a bedsitter. Null is the all-bedrooms series.
+            medianWeekly: {type: number, example: 580}
+            firstQuartileWeekly: {type: number}
+            thirdQuartileWeekly: {type: number}
+            newBondsCount:
+              type: [integer, 'null']
+              minimum: 11
+              description: Null indicates a published median from a small sample with the exact count withheld.
+    MatchedRentBenchmark:
+      description: Same postcode, dwelling type and bedroom group as the selected property. Null when that series has no published median.
+      anyOf:
+        - $ref: '#/components/schemas/RentBenchmark'
+        - {type: 'null'}
     BenchmarkSeries:
       type: object
       required: [dwellingType, referencePeriod, periodLabel, workbookUrl, worksheet]

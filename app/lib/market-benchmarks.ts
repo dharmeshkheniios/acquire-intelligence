@@ -1,69 +1,69 @@
-const workbookPath = "https://sheriff.nsw.gov.au/content/dam/dcj/dcj-website/documents/about-us/families-and-communities-statistics/housing-and-rent-sales";
-
 export const benchmarkSource = {
   publisher: "NSW Department of Communities and Justice",
   report: "Rent and Sales Report",
-  reportUrl: "https://dcj.nsw.gov.au/about-us/families-and-communities-statistics/housing-rent-and-sales/previous-rent-and-sales-reports.html",
+  reportUrl: "https://dcj.nsw.gov.au/about-us/families-and-communities-statistics/housing-rent-and-sales/rent-and-sales-report.html",
   license: "CC BY 4.0",
   licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
 } as const;
 
-const saleSeries = {
-  dwellingType: "Non-strata",
-  referencePeriod: "2026-Q1",
-  periodLabel: "Jan–Mar 2026",
-  workbookUrl: workbookPath + "/sales-tables-march-2026-quarter.xlsx",
-  worksheet: "Postcode",
-} as const;
-
-const rentSeries = {
-  dwellingType: "House",
-  bedrooms: 3,
-  referencePeriod: "2026-Q2",
-  periodLabel: "Apr–Jun 2026",
-  workbookUrl: workbookPath + "/rent-tables-june-2026-quarter.xlsx",
-  worksheet: "Postcode",
-} as const;
-
-function postcodeBenchmark(
-  locality: string,
-  postcode: string,
-  sale: { median: number; firstQuartile: number; thirdQuartile: number; salesCount: number },
-  rent: { medianWeekly: number; firstQuartileWeekly: number; thirdQuartileWeekly: number; newBondsCount: number },
-) {
-  return {
-    locality,
-    postcode,
-    state: "NSW",
-    geography: "postcode",
-    currency: "AUD",
-    source: benchmarkSource,
-    sale: { ...saleSeries, ...sale },
-    rent: { ...rentSeries, ...rent },
-  } as const;
-}
-
-// Verified against the two government Postcode worksheets. Sale amounts are converted from A$ thousands.
-export const nswMarketBenchmarks = [
-  postcodeBenchmark(
-    "Orange", "2800",
-    { median: 765_000, firstQuartile: 650_000, thirdQuartile: 878_000, salesCount: 185 },
-    { medianWeekly: 570, firstQuartileWeekly: 530, thirdQuartileWeekly: 638, newBondsCount: 178 },
-  ),
-  postcodeBenchmark(
-    "Bathurst", "2795",
-    { median: 750_000, firstQuartile: 620_000, thirdQuartile: 875_000, salesCount: 169 },
-    { medianWeekly: 560, firstQuartileWeekly: 520, thirdQuartileWeekly: 600, newBondsCount: 119 },
-  ),
-  postcodeBenchmark(
-    "Dubbo", "2830",
-    { median: 675_000, firstQuartile: 585_000, thirdQuartile: 755_000, salesCount: 222 },
-    { medianWeekly: 550, firstQuartileWeekly: 511, thirdQuartileWeekly: 600, newBondsCount: 158 },
-  ),
+export const benchmarkDocument = { collection: "marketBenchmarks", id: "nsw-dcj" } as const;
+export const benchmarkAreas = [
+  { locality: "Orange", postcode: "2800" },
+  { locality: "Bathurst", postcode: "2795" },
+  { locality: "Dubbo", postcode: "2830" },
 ] as const;
 
-export function marketBenchmarkFor(city: string, state: string) {
+export type Release = {
+  referencePeriod: string;
+  periodLabel: string;
+  workbookUrl: string;
+  worksheet: "Postcode";
+};
+
+export type SaleBenchmark = Release & {
+  dwellingType: "All dwellings" | "Non-strata" | "Strata";
+  median: number;
+  firstQuartile: number;
+  thirdQuartile: number;
+  salesCount: number | null;
+};
+
+export type RentBenchmark = Release & {
+  dwellingType: "House" | "Townhouse" | "Flat/Unit";
+  bedrooms: number | "4+" | null;
+  medianWeekly: number;
+  firstQuartileWeekly: number;
+  thirdQuartileWeekly: number;
+  newBondsCount: number | null;
+};
+
+export type MarketBenchmark = {
+  locality: string;
+  postcode: string;
+  state: "NSW";
+  geography: "postcode";
+  currency: "AUD";
+  source: typeof benchmarkSource;
+  sale: SaleBenchmark;
+  rent: RentBenchmark;
+  salesByTitle: SaleBenchmark[];
+  rentsByDwelling: RentBenchmark[];
+};
+
+export type BenchmarkSnapshot = {
+  checkedAt: string | null;
+  results: readonly MarketBenchmark[];
+};
+
+export function marketBenchmarkFor(snapshot: BenchmarkSnapshot, city: string, state: string) {
   if (state.trim().toUpperCase() !== "NSW") return undefined;
   const locality = city.trim().toLowerCase();
-  return nswMarketBenchmarks.find(benchmark => benchmark.locality.toLowerCase() === locality);
+  return snapshot.results.find(benchmark => benchmark.locality.toLowerCase() === locality);
+}
+
+export function rentBenchmarkFor(benchmark: MarketBenchmark, type: string, bedrooms: number) {
+  const dwellingType = type === "Single family" ? "House" : type;
+  if (!Number.isInteger(bedrooms) || bedrooms < 0) return undefined;
+  const bedroomGroup = bedrooms >= 4 ? "4+" : bedrooms;
+  return benchmark.rentsByDwelling.find(row => row.dwellingType === dwellingType && row.bedrooms === bedroomGroup);
 }

@@ -1,7 +1,8 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { demoWorkspace } from "../../app/lib/demo-workspace.ts";
 import { defaultResaleInputs, rental, resale, type RentalInputs, type ResaleInputs } from "../../app/lib/finance.ts";
-import { marketBenchmarkFor, nswMarketBenchmarks } from "../../app/lib/market-benchmarks.ts";
+import { marketBenchmarkFor, rentBenchmarkFor, type BenchmarkSnapshot } from "../../app/lib/market-benchmarks.ts";
+import { bundledBenchmarks } from "../../app/lib/market-benchmarks.seed.ts";
 
 export type SandboxRequest = {
   method: string;
@@ -18,6 +19,7 @@ const tokenPattern = /^[A-Za-z0-9_-]{32,128}$/;
 const maxBodyBytes = 16 * 1024;
 const money = [0, 1_000_000_000] as const;
 type FieldRule = readonly [number, number] | readonly [string, ...string[]];
+type ReadBenchmarks = () => Promise<BenchmarkSnapshot>;
 
 const resaleRules = {
   price: money, sale: money, repairs: money, fixedCosts: money,
@@ -90,20 +92,28 @@ function requireProperty(id: string) {
   return property;
 }
 
-function marketBenchmarks(query: URLSearchParams) {
+async function marketBenchmarks(query: URLSearchParams, readBenchmarks: ReadBenchmarks) {
   const postcodes = query.getAll("postcode");
-  if (postcodes.length === 0) {
-    return json(200, { data: { results: nswMarketBenchmarks }, meta: benchmarkMeta });
-  }
-  if (postcodes.length !== 1 || !/^\d{4}$/.test(postcodes[0])) {
+  if (postcodes.length > 1 || (postcodes.length === 1 && !/^\d{4}$/.test(postcodes[0]))) {
     throw new RequestError(400, "invalid_postcode", "Provide a single four-digit postcode.");
   }
-  const benchmark = nswMarketBenchmarks.find(item => item.postcode === postcodes[0]);
-  if (!benchmark) throw new RequestError(404, "benchmark_not_found", "No benchmark is available for this postcode.");
-  return json(200, { data: { results: [benchmark] }, meta: benchmarkMeta });
+  const snapshot = await readBenchmarks();
+  const results = postcodes.length ? snapshot.results.filter(item => item.postcode === postcodes[0]) : snapshot.results;
+  if (!results.length) throw new RequestError(404, "benchmark_not_found", "No benchmark is available for this postcode.");
+  return json(200, { data: { results }, meta: { ...benchmarkMeta, checkedAt: snapshot.checkedAt } });
 }
 
-function propertyDetails(id: string) {
+async function propertyMarketContext(property: ReturnType<typeof requireProperty>, readBenchmarks: ReadBenchmarks) {
+  const snapshot = await readBenchmarks();
+  const benchmark = marketBenchmarkFor(snapshot, property.city, property.state);
+  return {
+    marketBenchmark: benchmark ?? null,
+    matchedRentBenchmark: benchmark ? rentBenchmarkFor(benchmark, property.type, property.beds) ?? null : null,
+    marketBenchmarkCheckedAt: snapshot.checkedAt,
+  };
+}
+
+async function propertyDetails(id: string, readBenchmarks: ReadBenchmarks) {
   const property = requireProperty(id);
   return success({
     id: property.id,
@@ -115,7 +125,7 @@ function propertyDetails(id: string) {
     bathrooms: property.baths,
     landAreaSquareMetres: property.sqft,
     snapshotDate: property.date,
-    marketBenchmark: marketBenchmarkFor(property.city, property.state) ?? null,
+    ...await propertyMarketContext(property, readBenchmarks),
     pricingAssumptions: {
       purchasePrice: property.price,
       resalePrice: property.arv,
@@ -174,7 +184,7 @@ function scenarioInputs<T extends object>(
   return { inputs: inputs as T, assumptionSources };
 }
 
-function feasibility(request: SandboxRequest) {
+async function feasibility(request: SandboxRequest, readBenchmarks: ReadBenchmarks) {
   const body = readJson(request);
   if (Object.keys(body).some(key => !["propertyId", "strategy", "assumptions"].includes(key))) {
     throw new RequestError(422, "invalid_scenario", "Use propertyId, strategy and optional assumptions.");
@@ -189,12 +199,11 @@ function feasibility(request: SandboxRequest) {
     propertyId: property.id,
     strategy: body.strategy,
     methodology: "assumption_based_scenario",
-    marketBenchmark: marketBenchmarkFor(property.city, property.state) ?? null,
   };
   if (body.strategy === "resale") {
     const defaults = demoWorkspace["resale-models"][property.id] ?? defaultResaleInputs(property);
     const model = scenarioInputs<ResaleInputs>(defaults, overrides, resaleRules);
-    return success({ ...scenario, ...model, result: resale(model.inputs) });
+    return success({ ...scenario, ...model, ...await propertyMarketContext(property, readBenchmarks), result: resale(model.inputs) });
   }
   const rentals = demoWorkspace["rental-models"];
   const preset = Object.hasOwn(rentals, property.id) ? rentals[property.id] : undefined;
@@ -210,10 +219,14 @@ function feasibility(request: SandboxRequest) {
     loanType: "Principal & interest",
   };
   const model = scenarioInputs<RentalInputs>(defaults, overrides, rentalRules);
-  return success({ ...scenario, ...model, result: rental(model.inputs) });
+  return success({ ...scenario, ...model, ...await propertyMarketContext(property, readBenchmarks), result: rental(model.inputs) });
 }
 
-export function handleSandboxRequest(request: SandboxRequest, token: string | undefined) {
+export async function handleSandboxRequest(
+  request: SandboxRequest,
+  token: string | undefined,
+  readBenchmarks: ReadBenchmarks = async () => bundledBenchmarks,
+) {
   if (!token || !tokenPattern.test(token)) {
     return failure(503, "sandbox_unavailable", "Sandbox authentication has not been configured.");
   }
@@ -226,7 +239,7 @@ export function handleSandboxRequest(request: SandboxRequest, token: string | un
     const url = new URL(request.path, "https://sandbox.invalid");
     const path = url.pathname.replace(/\/$/, "");
     if (path === "/v1/market/benchmarks") {
-      return request.method === "GET" ? marketBenchmarks(url.searchParams)
+      return request.method === "GET" ? await marketBenchmarks(url.searchParams, readBenchmarks)
         : failure(405, "method_not_allowed", "Use GET for market benchmarks.", { Allow: "GET" });
     }
     if (path === "/v1/properties/search") {
@@ -235,11 +248,11 @@ export function handleSandboxRequest(request: SandboxRequest, token: string | un
     }
     const details = /^\/v1\/properties\/([A-Za-z0-9-]+)$/.exec(path);
     if (details) {
-      return request.method === "GET" ? propertyDetails(details[1])
+      return request.method === "GET" ? await propertyDetails(details[1], readBenchmarks)
         : failure(405, "method_not_allowed", "Use GET for property details.", { Allow: "GET" });
     }
     if (path === "/v1/feasibility") {
-      return request.method === "POST" ? feasibility(request)
+      return request.method === "POST" ? await feasibility(request, readBenchmarks)
         : failure(405, "method_not_allowed", "Use POST for feasibility.", { Allow: "POST" });
     }
   } catch (error) {

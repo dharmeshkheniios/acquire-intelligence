@@ -2,8 +2,10 @@
 import React,{createContext,useContext,useEffect,useRef,useState} from "react";
 import {FirebaseError,initializeApp,getApps,getApp} from "firebase/app";
 import {getAuth,GoogleAuthProvider,onAuthStateChanged,signInWithEmailAndPassword,signInWithPopup,createUserWithEmailAndPassword,signOut,User} from "firebase/auth";
-import {getFirestore,doc,getDoc,setDoc} from "firebase/firestore";
+import {getFirestore,doc,getDoc,onSnapshot,setDoc} from "firebase/firestore";
 import {demoStorageKey,demoWorkspace,type WorkspaceData} from "./demo-workspace";
+import {benchmarkDocument,type BenchmarkSnapshot} from "./market-benchmarks";
+import {bundledBenchmarks} from "./market-benchmarks.seed";
 const config={apiKey:process.env.NEXT_PUBLIC_FIREBASE_API_KEY,authDomain:process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,projectId:process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,appId:process.env.NEXT_PUBLIC_FIREBASE_APP_ID};
 const configured=Object.values(config).every(Boolean);
 const app=configured?(getApps().length?getApp():initializeApp(config)):null;
@@ -14,15 +16,25 @@ type Cloud={
  error:(s:string)=>void;
  toggleDemo:()=>void;
  resetDemo:()=>void;
+ benchmarks:BenchmarkSnapshot;
 };
-const Ctx=createContext<Cloud>({uid:null,mode:"local",error:()=>{},toggleDemo:()=>{},resetDemo:()=>{}});
+const Ctx=createContext<Cloud>({uid:null,mode:"local",error:()=>{},toggleDemo:()=>{},resetDemo:()=>{},benchmarks:bundledBenchmarks});
 export const useWorkspace=()=>useContext(Ctx);
 export function CloudGate({children}:{children:React.ReactNode}){
  const [user,U]=useState<User|null>(null),[ready,R]=useState(!auth),[email,E]=useState(""),[password,P]=useState(""),[register,Register]=useState(false),[err,Err]=useState("");
  const [busy,setBusy]=useState<"email"|"google"|null>(null);
  const [demo,setDemo]=useState(false);
  const [demoRevision,setDemoRevision]=useState(0);
+ const [benchmarks,setBenchmarks]=useState(bundledBenchmarks);
+ const uid=user?.uid??null;
  useEffect(()=>auth?onAuthStateChanged(auth,u=>{U(u);if(!u)setDemo(false);R(true)}):undefined,[]);
+ useEffect(()=>{
+  if(!db||!uid)return;
+  return onSnapshot(doc(db,benchmarkDocument.collection,benchmarkDocument.id),snapshot=>{
+   const next=snapshot.data() as BenchmarkSnapshot|undefined;
+   if(next?.checkedAt&&next.results?.length)setBenchmarks(next);
+  },()=>setBenchmarks(bundledBenchmarks));
+ },[uid]);
  if(!ready)return <div className="authscreen"><div className="authcard">Connecting to Firebase…</div></div>;
  if(auth&&!user){
   const firebaseAuth=auth;
@@ -72,7 +84,6 @@ export function CloudGate({children}:{children:React.ReactNode}){
    </form>
   </div>;
  }
- const uid=user?.uid??null;
  const mode=demo?"demo":auth?"cloud":"local";
  function toggleDemo(){
   Err("");
@@ -91,7 +102,7 @@ export function CloudGate({children}:{children:React.ReactNode}){
    Err("Demo data could not be reset in this browser.");
   }
  }
- return <Ctx.Provider value={{uid,mode,error:Err,toggleDemo,resetDemo}}>
+ return <Ctx.Provider value={{uid,mode,error:Err,toggleDemo,resetDemo,benchmarks}}>
   {err&&<div role="alert" style={{position:"fixed",bottom:12,right:12,zIndex:100,background:"#fff1e8",padding:14,borderRadius:8,maxWidth:400}}>{err}<button className="btn ml-2" onClick={()=>Err("")}>Dismiss</button></div>}
   <React.Fragment key={mode==="demo"?`demo:${uid}:${demoRevision}`:`${mode}:${uid}`}>{children}</React.Fragment>
  </Ctx.Provider>;

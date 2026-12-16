@@ -30,8 +30,13 @@ assert.equal((await request("/properties/DEMO-01", 401, { headers: invocationHea
 assert.equal((await request("/market/benchmarks", 401, { headers: invocationHeaders })).error.code, "unauthorized");
 const benchmarks = await request("/market/benchmarks", 200, { headers });
 assert.equal(benchmarks.meta.dataOrigin, "government_aggregate");
-assert.deepEqual(benchmarks.data.results.map(({ postcode, sale, rent }) => [postcode, sale.median, rent.medianWeekly]),
-  [["2800", 765000, 570], ["2795", 750000, 560], ["2830", 675000, 550]]);
+assert.deepEqual(benchmarks.data.results.map(({ postcode }) => postcode), ["2800", "2795", "2830"]);
+for (const { sale, rent, salesByTitle, rentsByDwelling } of benchmarks.data.results) {
+  assert.ok(/^20\d{2}-Q[1-4]$/.test(sale.referencePeriod));
+  assert.ok(/^20\d{2}-Q[1-4]$/.test(rent.referencePeriod));
+  assert.ok(salesByTitle.some(series => series.dwellingType === "All dwellings"));
+  assert.ok(rentsByDwelling.some(series => series.dwellingType === "House" && series.bedrooms === 3));
+}
 const dubbo = await request("/market/benchmarks?postcode=2830", 200, { headers });
 assert.deepEqual(dubbo.data.results, [benchmarks.data.results[2]]);
 assert.equal((await request("/market/benchmarks?postcode=2000", 404, { headers })).error.code, "benchmark_not_found");
@@ -49,7 +54,11 @@ assert.equal(resale.data.assumptionSources.sale, "caller");
 
 const rental = await scenario({ propertyId: "DEMO-02", strategy: "rental" });
 assert.equal(rental.data.inputs.weeklyRent, 650);
-assert.equal(rental.data.marketBenchmark.rent.medianWeekly, 560);
+assert.equal(rental.data.marketBenchmark.postcode, "2795");
+if (rental.data.matchedRentBenchmark) {
+  assert.equal(rental.data.matchedRentBenchmark.dwellingType, "Townhouse");
+  assert.equal(rental.data.matchedRentBenchmark.bedrooms, 2);
+}
 assert.ok(rental.data.result.annualCash < 0);
 
 assert.equal((await scenario({ propertyId: "DEMO-02", strategy: "rental", assumptions: { weeklyRent: -1 } }, 422)).error.code, "invalid_assumptions");
