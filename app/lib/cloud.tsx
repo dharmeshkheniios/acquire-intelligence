@@ -1,5 +1,6 @@
 "use client";
 import React,{createContext,useContext,useEffect,useRef,useState} from "react";
+import {parseSnapshot} from "./interest";
 import {FirebaseError,initializeApp,getApps,getApp} from "firebase/app";
 import {getAuth,GoogleAuthProvider,onAuthStateChanged,signInWithEmailAndPassword,signInWithPopup,createUserWithEmailAndPassword,signOut,User} from "firebase/auth";
 import {getFirestore,doc,getDoc,onSnapshot,serverTimestamp,setDoc,type Timestamp} from "firebase/firestore";
@@ -29,6 +30,13 @@ export async function evaluateResearchProperty(propertyId: string): Promise<Asse
   getFunctions(app,"australia-southeast1"),"evaluateProperty",{timeout:50_000},
  );
  return (await evaluate({propertyId})).data;
+}
+export async function loadMapSales(){
+ if(!db||!auth?.currentUser)throw new Error("Sign in to open the map.");
+ const snap=await getDoc(doc(db,"interestMaps","nsw-20261216-v1"));
+ const data=snap.data();
+ if(!data||typeof data.asOf!=="string")throw new Error("Missing map snapshot");
+ return {sales:parseSnapshot(data.sales),asOf:data.asOf};
 }
 export function CloudGate({children}:{children:React.ReactNode}){
  const [user,U]=useState<User|null>(null),[ready,R]=useState(!auth),[email,E]=useState(""),[password,P]=useState(""),[register,Register]=useState(false),[err,Err]=useState("");

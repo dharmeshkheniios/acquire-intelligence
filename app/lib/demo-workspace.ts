@@ -1,7 +1,9 @@
 import type { Contact, Doc, Property } from "../data";
 import type { Evidence, RentalInputs, ResaleInputs, RiskRecord } from "./finance";
 
+import type {Activity} from "./activities";
 export type WorkspaceData = {
+  activities: Activity[];
   "acquire-au-properties-v1": Property[];
   "acquire-au-watch-v1": string[];
   "acquire-au-contacts-v1": Contact[];
@@ -24,6 +26,7 @@ const propertyDefaults = {
 const demoSource = "https://example.com/";
 
 export const demoWorkspace: WorkspaceData = {
+  activities: [],
   "acquire-au-properties-v1": [
     {
       ...propertyDefaults,
