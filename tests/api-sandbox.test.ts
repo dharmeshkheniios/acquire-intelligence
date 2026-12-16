@@ -127,7 +127,7 @@ test("Gemini assessments require private authentication and a researched propert
     meta: { dataset: "acquire-research-v1", dataOrigin: "manual_listing_snapshot", currency: "AUD" },
   });
   result = { status: "pending" };
-  assert.equal((await request()).headers["Retry-After"], "5");
+  assert.equal(new Headers((await request()).headers).get("Retry-After"), "5");
   result = { status: "unavailable" };
   assert.equal((await request()).status, 503);
 });
