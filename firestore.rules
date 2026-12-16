@@ -1,0 +1,13 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/workspace/{key} {
+      function owns() { return request.auth != null && request.auth.uid == uid; }
+      function allowedKey() { return key in ['acquire-au-properties-v1','acquire-au-watch-v1','acquire-au-contacts-v1','acquire-au-docs-v1','comparison','evidence','resale-models','rental-models','risks','strategies']; }
+      allow read: if owns() && allowedKey();
+      allow create, update: if owns() && allowedKey() && request.resource.data.keys().hasOnly(['value','updatedAt']) && request.resource.data.updatedAt is int;
+      allow delete: if owns() && allowedKey();
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
