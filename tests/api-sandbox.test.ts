@@ -33,14 +33,14 @@ test("the sandbox fails closed and applies bearer authentication to all routes",
 });
 
 test("search returns synthetic address matches, respects limits and handles empty results", async () => {
-  const response = await get("/v1/properties/search?q=12+SAMPLE+Orchard+Lane%2C+Orange");
+  const response = await get("/v1/properties/search?q=12+SAMPLE+Orchard+Lane%2C+Orange&catalog=demo");
   assert.equal(response.status, 200);
   assert.deepEqual(response.body, {
-    data: { total: 1, results: [{ id: "DEMO-01", address: "12 Sample Orchard Lane", suburb: "Orange", state: "NSW" }] },
+    data: { total: 1, results: [{ id: "DEMO-01", address: "12 Sample Orchard Lane", suburb: "Orange", state: "NSW", postcode: "2800" }] },
     meta: { dataset: "acquire-demo-v1", dataOrigin: "synthetic", currency: "AUD" },
   });
-  assert.deepEqual((await get("/v1/properties/search?q=Orange&limit=1")).body, {
-    data: { total: 2, results: [{ id: "DEMO-01", address: "12 Sample Orchard Lane", suburb: "Orange", state: "NSW" }] },
+  assert.deepEqual((await get("/v1/properties/search?q=Orange&limit=1&catalog=demo")).body, {
+    data: { total: 2, results: [{ id: "DEMO-01", address: "12 Sample Orchard Lane", suburb: "Orange", state: "NSW", postcode: "2800" }] },
     meta: { dataset: "acquire-demo-v1", dataOrigin: "synthetic", currency: "AUD" },
   });
   assert.equal((await get("/v1/properties/search?q=Unknown")).status, 200);
@@ -53,7 +53,7 @@ test("property details expose pricing assumptions and exclude workspace records"
   assert.equal(response.status, 200);
   assert.deepEqual(response.body, {
     data: {
-      id: "DEMO-02", address: "8 Sample Station Walk", suburb: "Bathurst", state: "NSW",
+      id: "DEMO-02", address: "8 Sample Station Walk", suburb: "Bathurst", state: "NSW", postcode: "2795",
       propertyType: "Townhouse", bedrooms: 2, bathrooms: 2, landAreaSquareMetres: 245, snapshotDate: "2026-12-01",
       marketBenchmark: marketBenchmarkFor(bundledBenchmarks, "Bathurst", "NSW"),
       matchedRentBenchmark: null, marketBenchmarkCheckedAt: null, marketBenchmarkRefreshedAt: null,
@@ -61,7 +61,66 @@ test("property details expose pricing assumptions and exclude workspace records"
     },
     meta: { dataset: "acquire-demo-v1", dataOrigin: "synthetic", currency: "AUD" },
   });
-  assert.equal((await get("/v1/properties/AU-01")).status, 404);
+  assert.equal((await get("/v1/properties/AU-99")).status, 404);
+});
+
+test("real address search returns a stable ID and details expose the recorded sources", async () => {
+  const search = await get("/v1/properties/search?q=30+Leura+Rd%2C+Orange+NSW+2800");
+  assert.equal(search.status, 200);
+  assert.deepEqual(search.body, {
+    data: { total: 1, results: [{ id: "AU-01", address: "30 Leura Road", suburb: "Orange", state: "NSW", postcode: "2800" }] },
+    meta: { dataset: "acquire-research-v1", dataOrigin: "manual_listing_snapshot", currency: "AUD" },
+  });
+  for (const query of ["3+Leura+Road", "30+Leura+Road+2795", "12+Sample+Orchard+Lane"]) {
+    assert.deepEqual((await get(`/v1/properties/search?q=${query}`)).body, {
+      data: { total: 0, results: [] },
+      meta: { dataset: "acquire-research-v1", dataOrigin: "manual_listing_snapshot", currency: "AUD" },
+    });
+  }
+  assert.equal((await get("/v1/properties/search?q=Orange&catalog=unknown")).status, 400);
+  const details = await get("/v1/properties/AU-01");
+  assert.equal(details.status, 200);
+  const { data } = details.body as { data: {
+    bedrooms: number; bathrooms: number; landAreaSquareMetres: number;
+    owner?: string; notes?: string;
+    priceEvidence: {
+      listing: { amount: number; sourceUrl: string };
+      resale: { amount: number; kind: string };
+    };
+    matchedRentBenchmark: { medianWeekly: number };
+  } };
+  assert.deepEqual([data.bedrooms, data.bathrooms, data.landAreaSquareMetres], [3, 1, 613]);
+  assert.equal(data.priceEvidence.listing.amount, 499000);
+  assert.match(data.priceEvidence.listing.sourceUrl, /domain\.com\.au\/30-leura-road-orange/);
+  assert.equal(data.priceEvidence.resale.amount, 725000);
+  assert.equal(data.priceEvidence.resale.kind, "scenario_assumption");
+  assert.equal(data.matchedRentBenchmark.medianWeekly, 580);
+  assert.equal(data.owner, undefined);
+  assert.equal(data.notes, undefined);
+});
+
+test("real feasibility shares the website's calculation and attributes supplied assumptions", async () => {
+  const scenario = { propertyId: "AU-01", strategy: "resale" };
+  const base = await post(scenario);
+  const downside = await post({ ...scenario, assumptions: { sale: 652500 } });
+  const rent = { propertyId: "AU-01", strategy: "rental" };
+  const rental = await post({ ...rent, assumptions: { weeklyRent: 580, acquisitionCosts: 19642 } });
+  for (const response of [base, downside, rental]) assert.equal(response.status, 200);
+  const model = (response: typeof base) => (response.body as { data: {
+    inputs: Record<string, number>;
+    result: Record<string, number>;
+    assumptionSources: Record<string, string>;
+  } }).data;
+  assert.equal(model(base).result.total, 586727);
+  assert.equal(model(base).result.profit, 138273);
+  assert.equal(model(base).result.stress10, 65773);
+  assert.equal(model(base).assumptionSources.sale, "research_snapshot");
+  assert.equal(model(base).assumptionSources.targetRoi, "model_default");
+  assert.equal(model(downside).result.profit, 65773);
+  assert.equal(model(downside).assumptionSources.sale, "caller");
+  assert.equal((await post(rent)).status, 422);
+  assert.equal(model(rental).inputs.weeklyRent, 580);
+  assert.equal(model(rental).assumptionSources.weeklyRent, "caller");
 });
 
 test("published benchmarks retain their postcode, series, sample and source", async () => {

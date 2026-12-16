@@ -4,8 +4,8 @@ The sandbox is a Firebase HTTPS function with a versioned API. Import [openapi.y
 
 | Method | Path | Result |
 | --- | --- | --- |
-| GET | `/v1/properties/search?q=Orange` | Demo address matches and stable IDs. Pass `limit` to cap results. |
-| GET | `/v1/properties/DEMO-01` | Fictional property characteristics, pricing assumptions and the applicable postcode benchmark. |
+| GET | `/v1/properties/search?q=30%20Leura%20Road%2C%20Orange` | Researched address matches and stable IDs. Search also accepts suburb, state and postcode. Pass `limit` to cap results and `catalog=demo` to search the synthetic catalogue. |
+| GET | `/v1/properties/AU-01` | 30 Leura Road's listing facts, sources, pricing assumptions and applicable postcode benchmarks. |
 | POST | `/v1/feasibility` | Resale or rental calculation, effective inputs, input provenance and postcode market context. |
 | GET | `/v1/market/benchmarks?postcode=2800` | Published postcode sale and rental benchmarks, quartiles, sample counts, reporting periods and source links. Omit `postcode` for all three areas. |
 
@@ -23,7 +23,11 @@ $headers = @{
   'X-Serverless-Authorization' = "Bearer $identityToken"
   Authorization = "Bearer $token"
 }
-Invoke-RestMethod "$base/v1/properties/search?q=Orange" -Headers $headers
+$match = Invoke-RestMethod "$base/v1/properties/search?q=30%20Leura%20Road%2C%20Orange" -Headers $headers
+$id = $match.data.results[0].id
+Invoke-RestMethod "$base/v1/properties/$id" -Headers $headers
+$model = @{ propertyId = $id; strategy = "resale" } | ConvertTo-Json
+Invoke-RestMethod "$base/v1/feasibility" -Method Post -Headers $headers -ContentType application/json -Body $model
 ```
 
 For the smoke test, set `ACQUIRE_SANDBOX_URL` to the base URL, `ACQUIRE_GOOGLE_ID_TOKEN` to the Google ID token, and `ACQUIRE_SANDBOX_TOKEN` to the sandbox token. For an automated integration, use a Google identity authorized for the sandbox and mint an ID token whose audience is the hosted base URL. [Google Cloud invocation authentication](https://docs.cloud.google.com/functions/docs/securing/authenticating)
@@ -47,22 +51,24 @@ In a second PowerShell session at the repository root, read the local token and 
 $base = 'http://127.0.0.1:5001/demo-acquire-intelligence/australia-southeast1/sandbox'
 $token = (Get-Content functions/.secret.local -Raw).Trim() -replace '^ACQUIRE_SANDBOX_TOKEN=', ''
 $headers = @{ Authorization = "Bearer $token" }
-Invoke-RestMethod "$base/v1/properties/search?q=12%20Sample%20Orchard%20Lane" -Headers $headers
-Invoke-RestMethod "$base/v1/properties/DEMO-01" -Headers $headers
+Invoke-RestMethod "$base/v1/properties/search?q=30%20Leura%20Road%2C%20Orange" -Headers $headers
+Invoke-RestMethod "$base/v1/properties/AU-01" -Headers $headers
 Invoke-RestMethod "$base/v1/market/benchmarks?postcode=2800" -Headers $headers
-Invoke-RestMethod "$base/v1/feasibility" -Headers $headers -Method Post -ContentType application/json -Body '{"propertyId":"DEMO-01","strategy":"resale","assumptions":{"sale":562500}}'
+Invoke-RestMethod "$base/v1/feasibility" -Headers $headers -Method Post -ContentType application/json -Body '{"propertyId":"AU-01","strategy":"resale","assumptions":{"sale":652500}}'
 ```
 
 For a repeatable check, set `$env:ACQUIRE_SANDBOX_TOKEN = $token` and run
 `node functions/smoke-test.mjs`. Set `ACQUIRE_SANDBOX_URL` to run it against a hosted function.
 
-With the seeded resale scenario for `DEMO-01`, estimated profit is A$71,780. Overriding the sale price to A$562,500 gives A$10,655. To try the rental model, send `{"propertyId":"DEMO-02","strategy":"rental"}`. For another property, provide `weeklyRent` and `acquisitionCosts` explicitly.
+For `AU-01`, the researched resale scenario gives projected profit of A$138,273 at the A$725,000 sale reference. The A$652,500 downside gives A$65,773. For a real-property rental model, supply `weeklyRent` and `acquisitionCosts`. For example, `{"propertyId":"AU-01","strategy":"rental","assumptions":{"weeklyRent":580,"acquisitionCosts":19642}}` uses the postcode rent median as a caller-selected scenario input and A$19,642 for assumed duty and closing costs.
 
 Expect `401` for missing or invalid credentials, `404` for an unknown property or unsupported benchmark postcode, and `422` for invalid or missing scenario inputs. An address search with no matches returns an empty list and `200`.
 
 ## Where the prices come from
 
-The sandbox reads four synthetic records from [the demo fixtures](../app/lib/demo-workspace.ts). Feasibility records whether each assumption came from the caller or a sandbox default.
+The API defaults to the same [manually researched NSW listing catalogue](../app/data.ts) that ships with the website. It also reads the accompanying [pricing evidence](../app/lib/evidence.ts). These are dated snapshots for the covered listings. User workspace edits and address records outside the catalogue are outside this API's coverage. Existing demo IDs still work, and inputs for those IDs come from [the demo fixtures](../app/lib/demo-workspace.ts).
+
+Property details and feasibility return `priceEvidence` for researched listings. The listing amount is an advertised guide. The entered resale reference is a broad-area sales reference used for modelling. The evidence list retains the dates, links and descriptions for recorded price observations. The calculation labels each effective input as `research_snapshot`, `model_default`, `sandbox_default` for demo inputs, or `caller` for overrides.
 
 A private operator function checks the [NSW Department of Communities and Justice report](https://dcj.nsw.gov.au/about-us/families-and-communities-statistics/housing-rent-and-sales/rent-and-sales-report.html) when an authorized operator requests an update. It discovers the sale and rent editions independently, verifies the government Postcode worksheets, and writes Orange (2800), Bathurst (2795) and Dubbo (2830) into one Firestore snapshot. Sale amounts in the worksheets are converted from thousands of dollars. The benchmark source is [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 

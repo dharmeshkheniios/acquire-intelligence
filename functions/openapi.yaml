@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Acquire Property Intelligence Sandbox
-  version: 1.3.0
-  description: Fictional property records and assumption-based calculations alongside published NSW postcode benchmarks. Money is in Australian dollars and rates are percentages.
+  version: 1.4.0
+  description: Researched NSW listing snapshots, assumption-based calculations and published postcode benchmarks. Money is in Australian dollars and rates are percentages.
 servers:
   - url: https://sandbox-zgwwwrb4wq-ts.a.run.app
     description: Hosted Firebase sandbox. Requires an authorized Google identity and the sandbox token.
@@ -57,16 +57,20 @@ paths:
   /v1/properties/search:
     get:
       operationId: searchProperties
-      summary: Find fictional properties by address, suburb, state or demo ID
+      summary: Find researched properties by address, suburb, state, postcode or ID
       parameters:
         - name: q
           in: query
           required: true
           schema: {type: string, minLength: 2, maxLength: 120}
-          example: 12 Sample Orchard Lane, Orange
+          example: 30 Leura Road, Orange NSW 2800
         - name: limit
           in: query
           schema: {type: integer, minimum: 1, maximum: 25, default: 10}
+        - name: catalog
+          in: query
+          description: Research searches the shared listing snapshots. Demo selects the synthetic fixture catalogue.
+          schema: {type: string, enum: [research, demo], default: research}
       responses:
         '200':
           description: Matched properties and total before applying the limit
@@ -89,13 +93,13 @@ paths:
   /v1/properties/{propertyId}:
     get:
       operationId: getProperty
-      summary: Get fictional property facts and seeded pricing assumptions
+      summary: Get property facts, pricing evidence and market context
       parameters:
         - name: propertyId
           in: path
           required: true
           schema: {type: string}
-          example: DEMO-01
+          example: AU-01
       responses:
         '200':
           description: Property details
@@ -124,6 +128,7 @@ paths:
                           matchedRentBenchmark: {$ref: '#/components/schemas/MatchedRentBenchmark'}
                           marketBenchmarkCheckedAt: {type: [string, 'null'], format: date-time}
                           marketBenchmarkRefreshedAt: {type: [string, 'null'], format: date-time}
+                          priceEvidence: {$ref: '#/components/schemas/PriceEvidence'}
                           pricingAssumptions:
                             type: object
                             required: [purchasePrice, resalePrice, weeklyRent, source]
@@ -131,12 +136,13 @@ paths:
                               purchasePrice: {type: number}
                               resalePrice: {type: number}
                               weeklyRent: {type: [number, 'null']}
-                              source: {const: synthetic_fixture}
+                              source: {enum: [research_snapshot, synthetic_fixture]}
         default: {$ref: '#/components/responses/Error'}
   /v1/feasibility:
     post:
       operationId: calculateFeasibility
       summary: Evaluate a resale or rental scenario
+      description: For researched properties, a rental scenario requires explicit weeklyRent and acquisitionCosts. Published rent benchmarks are returned as context.
       requestBody:
         required: true
         content:
@@ -158,10 +164,12 @@ paths:
                     strategy: {const: rental}
                     assumptions: {$ref: '#/components/schemas/RentalAssumptions'}
             examples:
-              suggestedResale:
-                value: {propertyId: DEMO-01, strategy: resale, assumptions: {sale: 562500}}
-              rentalPreset:
-                value: {propertyId: DEMO-02, strategy: rental}
+              researchResale:
+                value: {propertyId: AU-01, strategy: resale}
+              researchDownside:
+                value: {propertyId: AU-01, strategy: resale, assumptions: {sale: 652500}}
+              researchRental:
+                value: {propertyId: AU-01, strategy: rental, assumptions: {weeklyRent: 580, acquisitionCosts: 19642}}
       responses:
         '200':
           description: Calculation with effective inputs and their sources
@@ -187,13 +195,14 @@ paths:
                       matchedRentBenchmark: {$ref: '#/components/schemas/MatchedRentBenchmark'}
                       marketBenchmarkCheckedAt: {type: [string, 'null'], format: date-time}
                       marketBenchmarkRefreshedAt: {type: [string, 'null'], format: date-time}
+                      priceEvidence: {$ref: '#/components/schemas/PriceEvidence'}
                       inputs:
                         anyOf:
                           - $ref: '#/components/schemas/ResaleAssumptions'
                           - $ref: '#/components/schemas/RentalAssumptions'
                       assumptionSources:
                         type: object
-                        additionalProperties: {enum: [sandbox_default, caller]}
+                        additionalProperties: {enum: [research_snapshot, model_default, sandbox_default, caller]}
                       result:
                         description: Resale returns total, profit, roi, maxOffer, breakEven, purchasing, selling, stress10 and stress20. Rental returns loan, cash, gross, effective, management, noi, debt, annualCash, weeklyCash, grossYield, netYield and cashOnCash.
                         type: object
@@ -227,11 +236,11 @@ components:
   schemas:
     Metadata:
       type: object
-      description: Provenance for property fixture and scenario data. The nested marketBenchmark carries separate government source information.
+      description: Provenance for property and scenario data. The nested marketBenchmark carries separate government source information.
       required: [dataset, dataOrigin, currency]
       properties:
-        dataset: {const: acquire-demo-v1}
-        dataOrigin: {const: synthetic}
+        dataset: {enum: [acquire-research-v1, acquire-demo-v1]}
+        dataOrigin: {enum: [manual_listing_snapshot, synthetic]}
         currency: {const: AUD}
     MarketBenchmark:
       type: object
@@ -310,12 +319,48 @@ components:
         worksheet: {type: string}
     PropertySummary:
       type: object
-      required: [id, address, suburb, state]
+      required: [id, address, suburb, state, postcode]
       properties:
         id: {type: string}
         address: {type: string}
         suburb: {type: string}
         state: {type: string}
+        postcode: {type: [string, 'null']}
+    PriceEvidence:
+      type: object
+      description: Published research inputs for the real listing. An evidence entry can contain a different amount or observation date from the selected scenario input.
+      required: [listing, resale, renovationAllowance, otherCosts, evidence]
+      properties:
+        listing:
+          type: object
+          required: [amount, kind, observedAt, sourceUrl]
+          properties:
+            amount: {type: number}
+            kind: {const: advertised_guide}
+            observedAt: {type: string, format: date}
+            sourceUrl: {type: [string, 'null'], format: uri}
+        resale:
+          type: object
+          required: [amount, kind, basis, sourceUrl]
+          properties:
+            amount: {type: number}
+            kind: {const: scenario_assumption}
+            basis: {const: broad_area_reported_sales}
+            sourceUrl: {type: [string, 'null'], format: uri}
+        renovationAllowance: {type: number}
+        otherCosts: {type: number}
+        evidence:
+          type: array
+          items:
+            type: object
+            required: [kind, address, value, date, url, note]
+            properties:
+              kind: {type: string}
+              address: {type: string}
+              value: {type: number}
+              date: {type: string, format: date}
+              url: {type: string, format: uri}
+              note: {type: string}
     ResaleAssumptions:
       type: object
       additionalProperties: false

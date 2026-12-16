@@ -40,7 +40,7 @@ for (const { sale, rent, salesByTitle, rentsByDwelling } of benchmarks.data.resu
 const dubbo = await request("/market/benchmarks?postcode=2830", 200, { headers });
 assert.deepEqual(dubbo.data.results, [benchmarks.data.results[2]]);
 assert.equal((await request("/market/benchmarks?postcode=2000", 404, { headers })).error.code, "benchmark_not_found");
-const search = await request("/properties/search?q=12%20Sample%20Orchard%20Lane", 200, { headers });
+const search = await request("/properties/search?q=12%20Sample%20Orchard%20Lane&catalog=demo", 200, { headers });
 assert.equal(search.data.results[0].id, "DEMO-01");
 assert.equal(search.meta.dataOrigin, "synthetic");
 
@@ -62,4 +62,26 @@ if (rental.data.matchedRentBenchmark) {
 assert.ok(rental.data.result.annualCash < 0);
 
 assert.equal((await scenario({ propertyId: "DEMO-02", strategy: "rental", assumptions: { weeklyRent: -1 } }, 422)).error.code, "invalid_assumptions");
+
+const realSearch = await request("/properties/search?q=30+Leura+Rd%2C+Orange+NSW+2800", 200, { headers });
+assert.equal(realSearch.meta.dataOrigin, "manual_listing_snapshot");
+assert.equal(realSearch.data.total, 1);
+const propertyId = realSearch.data.results[0].id;
+assert.equal(propertyId, "AU-01");
+const realProperty = await request(`/properties/${propertyId}`, 200, { headers });
+assert.equal(realProperty.data.priceEvidence.listing.amount, 499000);
+assert.equal(realProperty.data.priceEvidence.resale.kind, "scenario_assumption");
+const realResale = await scenario({ propertyId, strategy: "resale" });
+assert.equal(realResale.data.result.profit, 138273);
+assert.equal(realResale.data.assumptionSources.sale, "research_snapshot");
+const realDownside = await scenario({ propertyId, strategy: "resale", assumptions: { sale: 652500 } });
+assert.equal(realDownside.data.result.profit, 65773);
+assert.equal(realDownside.data.assumptionSources.sale, "caller");
+const realRental = await scenario({
+  propertyId, strategy: "rental", assumptions: {
+    acquisitionCosts: 19642, weeklyRent: realProperty.data.matchedRentBenchmark.medianWeekly,
+  },
+});
+assert.equal(realRental.data.assumptionSources.weeklyRent, "caller");
+
 console.log("Sandbox HTTP smoke test passed for benchmarks, bearer authentication, address search, details, resale, rental and input validation.");

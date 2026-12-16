@@ -1,7 +1,9 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { initialProperties, type Property } from "../../app/data.ts";
 import { demoWorkspace } from "../../app/lib/demo-workspace.ts";
+import { seedEvidence } from "../../app/lib/evidence.ts";
 import { defaultResaleInputs, rental, resale, type RentalInputs, type ResaleInputs } from "../../app/lib/finance.ts";
-import { lastBenchmarkRefresh, marketBenchmarkFor, rentBenchmarkFor, type BenchmarkSnapshot } from "../../app/lib/market-benchmarks.ts";
+import { benchmarkAreas, lastBenchmarkRefresh, marketBenchmarkFor, rentBenchmarkFor, type BenchmarkSnapshot } from "../../app/lib/market-benchmarks.ts";
 import { bundledBenchmarks } from "../../app/lib/market-benchmarks.seed.ts";
 
 export type SandboxRequest = {
@@ -12,8 +14,18 @@ export type SandboxRequest = {
   body?: Uint8Array;
 };
 
-const properties = demoWorkspace["acquire-au-properties-v1"];
-const meta = { dataset: "acquire-demo-v1", dataOrigin: "synthetic", currency: "AUD" } as const;
+const catalogues = {
+  research: {
+    properties: initialProperties,
+    meta: { dataset: "acquire-research-v1", dataOrigin: "manual_listing_snapshot", currency: "AUD" },
+  },
+  demo: {
+    properties: demoWorkspace["acquire-au-properties-v1"],
+    meta: { dataset: "acquire-demo-v1", dataOrigin: "synthetic", currency: "AUD" },
+  },
+} as const;
+type Catalogue = keyof typeof catalogues;
+type AssumptionSource = "caller" | "sandbox_default" | "research_snapshot" | "model_default";
 const benchmarkMeta = { dataset: "nsw-dcj-postcode-benchmarks", dataOrigin: "government_aggregate", currency: "AUD" } as const;
 const tokenPattern = /^[A-Za-z0-9_-]{32,128}$/;
 const maxBodyBytes = 16 * 1024;
@@ -51,8 +63,8 @@ function json(status: number, body: object, headers: Record<string, string> = {}
   };
 }
 
-function success(data: object) {
-  return json(200, { data, meta });
+function success(data: object, catalogue: Catalogue) {
+  return json(200, { data, meta: catalogues[catalogue].meta });
 }
 
 function failure(status: number, code: string, message: string, headers?: Record<string, string>) {
@@ -60,7 +72,22 @@ function failure(status: number, code: string, message: string, headers?: Record
 }
 
 function normalizeAddress(text: string) {
-  return text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+const streetWords: ReadonlyMap<string, string> = new Map([
+  ["rd", "road"], ["st", "street"], ["ave", "avenue"], ["cres", "crescent"],
+  ["cr", "crescent"], ["dr", "drive"], ["pl", "place"], ["ct", "court"],
+  ["ln", "lane"], ["pde", "parade"], ["tce", "terrace"],
+]);
+
+function addressWords(input: string) {
+  return normalizeAddress(input).split(" ").map(word => streetWords.get(word) ?? word);
+}
+
+function propertySummary({ id, address, city, state }: Property) {
+  const postcode = state === "NSW" ? benchmarkAreas.find(area => area.locality === city)?.postcode : undefined;
+  return { id, address, suburb: city, state, postcode: postcode ?? null };
 }
 
 function search(query: URLSearchParams) {
@@ -73,23 +100,31 @@ function search(query: URLSearchParams) {
   if (!/^\d{1,2}$/.test(limit) || Number(limit) < 1 || Number(limit) > 25) {
     throw new RequestError(400, "invalid_limit", "limit must be an integer from 1 to 25.");
   }
-  const words = normalized.split(" ");
-  const matches = properties.filter(property => {
-    const address = normalizeAddress(`${property.id} ${property.address} ${property.city} ${property.state}`);
-    return words.every(word => address.includes(word));
+  const cataloguesRequested = query.getAll("catalog");
+  const catalogue = cataloguesRequested[0] ?? "research";
+  if (cataloguesRequested.length > 1 || (catalogue !== "research" && catalogue !== "demo")) {
+    throw new RequestError(400, "invalid_catalog", "Choose research or demo for catalog.");
+  }
+  const words = addressWords(input);
+  const matches = catalogues[catalogue].properties.filter(property => {
+    const { id, address, suburb, state, postcode } = propertySummary(property);
+    const candidates = addressWords(`${id} ${address} ${suburb} ${state} ${postcode ?? ""}`);
+    return words.every(word => candidates.some(candidate =>
+      /^\d/.test(word) ? candidate === word : candidate.startsWith(word)
+    ));
   });
   return success({
     total: matches.length,
-    results: matches.slice(0, Number(limit)).map(({ id, address, city, state }) => ({
-      id, address, suburb: city, state,
-    })),
-  });
+    results: matches.slice(0, Number(limit)).map(propertySummary),
+  }, catalogue);
 }
 
 function requireProperty(id: string) {
-  const property = properties.find(item => item.id === id.toUpperCase());
-  if (!property) throw new RequestError(404, "property_not_found", "The demo property was not found.");
-  return property;
+  const key = id.trim().toUpperCase();
+  const catalogue = key.startsWith("DEMO-") ? "demo" : "research";
+  const property = catalogues[catalogue].properties.find(item => item.id === key);
+  if (!property) throw new RequestError(404, "property_not_found", "The property was not found in the catalogue.");
+  return { property, catalogue } as const;
 }
 
 async function marketBenchmarks(query: URLSearchParams, readBenchmarks: ReadBenchmarks) {
@@ -106,7 +141,7 @@ async function marketBenchmarks(query: URLSearchParams, readBenchmarks: ReadBenc
   });
 }
 
-async function propertyMarketContext(property: ReturnType<typeof requireProperty>, readBenchmarks: ReadBenchmarks) {
+async function propertyMarketContext(property: Property, readBenchmarks: ReadBenchmarks) {
   const snapshot = await readBenchmarks();
   const benchmark = marketBenchmarkFor(snapshot, property.city, property.state);
   return {
@@ -117,13 +152,29 @@ async function propertyMarketContext(property: ReturnType<typeof requireProperty
   };
 }
 
+function researchPricing(property: Property) {
+  const evidence = seedEvidence[property.id] ?? [];
+  const listing = evidence.find(item => item.kind === "Listing price" && item.value === property.price);
+  const reference = evidence.find(item => item.kind === "Market reference" && item.value === property.arv);
+  const sourceUrl = listing?.url ?? /Source: (https:\/\/\S+)$/.exec(property.notes)?.[1] ?? null;
+  return {
+    listing: { amount: property.price, kind: "advertised_guide", observedAt: property.date, sourceUrl },
+    resale: {
+      amount: property.arv,
+      kind: "scenario_assumption",
+      basis: "broad_area_reported_sales",
+      sourceUrl: reference?.url ?? null,
+    },
+    renovationAllowance: property.repairs,
+    otherCosts: property.other,
+    evidence: evidence.map(({ kind, address, value, date, url, note }) => ({ kind, address, value, date, url, note })),
+  } as const;
+}
+
 async function propertyDetails(id: string, readBenchmarks: ReadBenchmarks) {
-  const property = requireProperty(id);
+  const { property, catalogue } = requireProperty(id);
   return success({
-    id: property.id,
-    address: property.address,
-    suburb: property.city,
-    state: property.state,
+    ...propertySummary(property),
     propertyType: property.type,
     bedrooms: property.beds,
     bathrooms: property.baths,
@@ -133,10 +184,11 @@ async function propertyDetails(id: string, readBenchmarks: ReadBenchmarks) {
     pricingAssumptions: {
       purchasePrice: property.price,
       resalePrice: property.arv,
-      weeklyRent: demoWorkspace["rental-models"][property.id]?.weeklyRent ?? null,
-      source: "synthetic_fixture",
+      weeklyRent: catalogue === "demo" ? demoWorkspace["rental-models"][property.id]?.weeklyRent ?? null : null,
+      source: catalogue === "demo" ? "synthetic_fixture" : "research_snapshot",
     },
-  });
+    ...(catalogue === "research" ? { priceEvidence: researchPricing(property) } : {}),
+  }, catalogue);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -163,6 +215,7 @@ function scenarioInputs<T extends object>(
   defaults: Partial<T>,
   overrides: Record<string, unknown>,
   rules: Record<keyof T, FieldRule>,
+  defaultSource: (key: keyof T) => AssumptionSource,
 ) {
   for (const key of Object.keys(overrides)) {
     if (!Object.hasOwn(rules, key)) {
@@ -170,7 +223,7 @@ function scenarioInputs<T extends object>(
     }
   }
   const inputs: Record<string, unknown> = {};
-  const assumptionSources: Record<string, "caller" | "sandbox_default"> = {};
+  const assumptionSources: Record<string, AssumptionSource> = {};
   for (const key of Object.keys(rules) as (keyof T & string)[]) {
     const supplied = Object.hasOwn(overrides, key);
     const value = supplied ? overrides[key] : defaults[key];
@@ -183,7 +236,7 @@ function scenarioInputs<T extends object>(
       throw new RequestError(422, "invalid_assumptions", `${key} must be ${expected}.`);
     }
     inputs[key] = value;
-    assumptionSources[key] = supplied ? "caller" : "sandbox_default";
+    assumptionSources[key] = supplied ? "caller" : defaultSource(key);
   }
   return { inputs: inputs as T, assumptionSources };
 }
@@ -198,19 +251,24 @@ async function feasibility(request: SandboxRequest, readBenchmarks: ReadBenchmar
   }
   const overrides = body.assumptions === undefined ? {} : body.assumptions;
   if (!isRecord(overrides)) throw new RequestError(422, "invalid_assumptions", "assumptions must be a JSON object.");
-  const property = requireProperty(body.propertyId);
+  const { property, catalogue } = requireProperty(body.propertyId);
+  const useDemo = catalogue === "demo";
   const scenario = {
     propertyId: property.id,
     strategy: body.strategy,
     methodology: "assumption_based_scenario",
+    ...(!useDemo ? { priceEvidence: researchPricing(property) } : {}),
   };
   if (body.strategy === "resale") {
-    const defaults = demoWorkspace["resale-models"][property.id] ?? defaultResaleInputs(property);
-    const model = scenarioInputs<ResaleInputs>(defaults, overrides, resaleRules);
-    return success({ ...scenario, ...model, ...await propertyMarketContext(property, readBenchmarks), result: resale(model.inputs) });
+    const preset = useDemo ? demoWorkspace["resale-models"][property.id] : undefined;
+    const model = scenarioInputs<ResaleInputs>(preset ?? defaultResaleInputs(property), overrides, resaleRules, key => {
+      if (useDemo) return "sandbox_default";
+      return key === "price" || key === "sale" || key === "repairs" || key === "fixedCosts" ? "research_snapshot" : "model_default";
+    });
+    return success({ ...scenario, ...model, ...await propertyMarketContext(property, readBenchmarks), result: resale(model.inputs) }, catalogue);
   }
   const rentals = demoWorkspace["rental-models"];
-  const preset = Object.hasOwn(rentals, property.id) ? rentals[property.id] : undefined;
+  const preset = useDemo ? rentals[property.id] : undefined;
   const defaults: Partial<RentalInputs> = preset ?? {
     price: property.price,
     repairs: property.repairs,
@@ -222,8 +280,11 @@ async function feasibility(request: SandboxRequest, readBenchmarks: ReadBenchmar
     termYears: 30,
     loanType: "Principal & interest",
   };
-  const model = scenarioInputs<RentalInputs>(defaults, overrides, rentalRules);
-  return success({ ...scenario, ...model, ...await propertyMarketContext(property, readBenchmarks), result: rental(model.inputs) });
+  const model = scenarioInputs<RentalInputs>(defaults, overrides, rentalRules, key => {
+    if (useDemo) return "sandbox_default";
+    return key === "price" || key === "repairs" ? "research_snapshot" : "model_default";
+  });
+  return success({ ...scenario, ...model, ...await propertyMarketContext(property, readBenchmarks), result: rental(model.inputs) }, catalogue);
 }
 
 export async function handleSandboxRequest(
