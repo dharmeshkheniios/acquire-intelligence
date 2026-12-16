@@ -2,7 +2,7 @@
 import React,{useState} from "react";
 import {ArrowDownToLine,ArrowUpRight,ShieldCheck,Plus,Trash2,Scale,BookOpen,Calculator,Info} from "lucide-react";
 import {Property,money,calc} from "./data";
-import {Evidence,RiskRecord,Risk,ResaleInputs,RentalInputs,resale,rental,evidenceSummary,riskCategories,riskSummary,defaultRisk} from "./lib/finance";
+import {Evidence,Risk,ResaleInputs,RentalInputs,resale,rental,evidenceSummary,riskCategories,riskSummary,defaultRisk} from "./lib/finance";
 import {seedEvidence} from "./lib/evidence";
 import {reportHtml,downloadReport} from "./lib/report";
 import {useStored} from "./lib/cloud";
@@ -21,12 +21,12 @@ function Metric({label,value,detail,negative}:{label:string;value:string;detail?
 function Panel({name,children,actions}:{name:string;children:React.ReactNode;actions?:React.ReactNode}){return <section className="panel"><div className="panelhead"><h2>{name}</h2>{actions}</div><div className="panelbody">{children}</div></section>}
 export default function Intelligence({properties,selected,onSelect,openProperty}:{properties:Property[];selected:string;onSelect:(p:string)=>void;openProperty:(p:Property)=>void}){
  const [tab,T]=useState<Tab>("Comparison");
- const [ids,Ids]=useStored<string[]>("comparison",["AU-01","AU-06","AU-10"]);
- const [ev,EV]=useStored<Record<string,Evidence[]>>("evidence",seedEvidence);
- const [models,Models]=useStored<Record<string,ResaleInputs>>("resale-models",{});
- const [holds,Holds]=useStored<Record<string,RentalInputs>>("rental-models",{});
- const [risk,RiskSet]=useStored<Record<string,RiskRecord>>("risks",{});
- const [strategy,Strategy]=useStored<Record<string,string>>("strategies",{});
+ const [ids,Ids]=useStored("comparison",["AU-01","AU-06","AU-10"]);
+ const [ev,EV]=useStored("evidence",seedEvidence);
+ const [models,Models]=useStored("resale-models",{});
+ const [holds,Holds]=useStored("rental-models",{});
+ const [risk,RiskSet]=useStored("risks",{});
+ const [strategy,Strategy]=useStored("strategies",{});
  const [draft,Draft]=useState<Omit<Evidence,"id">>({kind:"Reported sale",address:"",value:0,date:day(),url:"",note:"",similar:false});
  const [sort,Sort]=useState("ROI");const [message,Message]=useState("");
  const p=properties.find(x=>x.id===selected)||properties[0];

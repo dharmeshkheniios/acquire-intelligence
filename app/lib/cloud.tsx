@@ -3,16 +3,26 @@ import React,{createContext,useContext,useEffect,useRef,useState} from "react";
 import {FirebaseError,initializeApp,getApps,getApp} from "firebase/app";
 import {getAuth,GoogleAuthProvider,onAuthStateChanged,signInWithEmailAndPassword,signInWithPopup,createUserWithEmailAndPassword,signOut,User} from "firebase/auth";
 import {getFirestore,doc,getDoc,setDoc} from "firebase/firestore";
+import {demoStorageKey,demoWorkspace,type WorkspaceData} from "./demo-workspace";
 const config={apiKey:process.env.NEXT_PUBLIC_FIREBASE_API_KEY,authDomain:process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,projectId:process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,appId:process.env.NEXT_PUBLIC_FIREBASE_APP_ID};
 const configured=Object.values(config).every(Boolean);
 const app=configured?(getApps().length?getApp():initializeApp(config)):null;
 const auth=app?getAuth(app):null, db=app?getFirestore(app):null;
-type Cloud={uid:string|null;mode:"local"|"cloud";error:(s:string)=>void};
-const Ctx=createContext<Cloud>({uid:null,mode:"local",error:()=>{}});
+type Cloud={
+ uid:string|null;
+ mode:"local"|"cloud"|"demo";
+ error:(s:string)=>void;
+ toggleDemo:()=>void;
+ resetDemo:()=>void;
+};
+const Ctx=createContext<Cloud>({uid:null,mode:"local",error:()=>{},toggleDemo:()=>{},resetDemo:()=>{}});
+export const useWorkspace=()=>useContext(Ctx);
 export function CloudGate({children}:{children:React.ReactNode}){
  const [user,U]=useState<User|null>(null),[ready,R]=useState(!auth),[email,E]=useState(""),[password,P]=useState(""),[register,Register]=useState(false),[err,Err]=useState("");
  const [busy,setBusy]=useState<"email"|"google"|null>(null);
- useEffect(()=>auth?onAuthStateChanged(auth,u=>{U(u);R(true)}):undefined,[]);
+ const [demo,setDemo]=useState(false);
+ const [demoRevision,setDemoRevision]=useState(0);
+ useEffect(()=>auth?onAuthStateChanged(auth,u=>{U(u);if(!u)setDemo(false);R(true)}):undefined,[]);
  if(!ready)return <div className="authscreen"><div className="authcard">Connecting to Firebase…</div></div>;
  if(auth&&!user){
   const firebaseAuth=auth;
@@ -62,13 +72,45 @@ export function CloudGate({children}:{children:React.ReactNode}){
    </form>
   </div>;
  }
- return <Ctx.Provider value={{uid:user?.uid??null,mode:auth?"cloud":"local",error:Err}}>{err&&<div role="alert" style={{position:"fixed",bottom:12,right:12,zIndex:100,background:"#fff1e8",padding:14,borderRadius:8,maxWidth:400}}>{err}<button className="btn ml-2" onClick={()=>Err("")}>Dismiss</button></div>}{children}</Ctx.Provider>
+ const uid=user?.uid??null;
+ const mode=demo?"demo":auth?"cloud":"local";
+ function toggleDemo(){
+  Err("");
+  setDemo(previous=>!previous);
+  window.scrollTo(0,0);
+ }
+ function resetDemo(){
+  try{
+   for(const key of Object.keys(demoWorkspace) as (keyof WorkspaceData)[]){
+    localStorage.removeItem(demoStorageKey(uid,key));
+   }
+   Err("");
+   setDemoRevision(previous=>previous+1);
+   window.scrollTo(0,0);
+  }catch{
+   Err("Demo data could not be reset in this browser.");
+  }
+ }
+ return <Ctx.Provider value={{uid,mode,error:Err,toggleDemo,resetDemo}}>
+  {err&&<div role="alert" style={{position:"fixed",bottom:12,right:12,zIndex:100,background:"#fff1e8",padding:14,borderRadius:8,maxWidth:400}}>{err}<button className="btn ml-2" onClick={()=>Err("")}>Dismiss</button></div>}
+  <React.Fragment key={mode==="demo"?`demo:${uid}:${demoRevision}`:`${mode}:${uid}`}>{children}</React.Fragment>
+ </Ctx.Provider>;
 }
-export function CloudBadge(){const c=useContext(Ctx);return <div className="btns"><span className="cloudstatus">{c.mode==="cloud"?"Firebase workspace":"Local development · not cloud synced"}</span>{c.mode==="cloud"&&<button className="btn" onClick={()=>auth&&signOut(auth)}>Sign out</button>}</div>}
-export function useStored<T,>(key:string,initial:T):[T,React.Dispatch<React.SetStateAction<T>>]{
- const {uid,mode,error}=useContext(Ctx);const [v,V]=useState<T>(initial),[ready,R]=useState(false);const dirty=useRef(false);const initialRef=useRef(initial);const errRef=useRef(error);errRef.current=error;
- useEffect(()=>{let cancelled=false;R(false);dirty.current=false;V(initialRef.current);if(mode==="cloud"&&uid&&db){getDoc(doc(db,"users",uid,"workspace",key)).then(s=>{if(!cancelled){if(s.exists())V(s.data().value as T);R(true)}}).catch(()=>{if(!cancelled){errRef.current("Cloud read failed. Workspace data was not loaded; changes will not be saved.");R(false)}})}else{try{const s=localStorage.getItem("acquire-project-"+key);if(s)V(JSON.parse(s))}catch{}R(true)}return()=>{cancelled=true}},[key,uid,mode]);
- const set:React.Dispatch<React.SetStateAction<T>>=(value)=>{if(!ready){errRef.current("Workspace is loading. Please retry in a moment.");return}dirty.current=true;V(value)};
- useEffect(()=>{if(!ready||!dirty.current)return;dirty.current=false;if(mode==="cloud"&&uid&&db){setDoc(doc(db,"users",uid,"workspace",key),{value:v,updatedAt:Date.now()}).catch(()=>errRef.current("Cloud save failed. Changes remain in this session; please retry."))}else try{localStorage.setItem("acquire-project-"+key,JSON.stringify(v))}catch{errRef.current("Local storage save failed.")}},[v,ready,mode,uid,key]);
+export function CloudBadge(){
+ const {mode,toggleDemo}=useWorkspace();
+ return <div className="btns">
+  <span className="cloudstatus">{mode==="demo"?"Demo workspace":mode==="cloud"?"Firebase workspace":"Local development · not cloud synced"}</span>
+  {mode==="demo"&&<button className="btn" onClick={toggleDemo}>Exit demo</button>}
+  {mode==="cloud"&&<button className="btn" onClick={()=>auth&&signOut(auth)}>Sign out</button>}
+ </div>;
+}
+export function useStored<K extends keyof WorkspaceData>(key:K,initial:WorkspaceData[K]):[WorkspaceData[K],React.Dispatch<React.SetStateAction<WorkspaceData[K]>>]{
+ const {uid,mode,error}=useWorkspace();
+ const initialRef=useRef(mode==="demo"?demoWorkspace[key]:initial);
+ const storageKey=mode==="demo"?demoStorageKey(uid,key):"acquire-project-"+key;
+ const [v,V]=useState(initialRef.current),[ready,R]=useState(false);const dirty=useRef(false);const errRef=useRef(error);errRef.current=error;
+ useEffect(()=>{let cancelled=false;R(false);dirty.current=false;V(initialRef.current);if(mode==="cloud"&&uid&&db){getDoc(doc(db,"users",uid,"workspace",key)).then(s=>{if(!cancelled){if(s.exists())V(s.data().value as WorkspaceData[K]);R(true)}}).catch(()=>{if(!cancelled){errRef.current("Cloud read failed. Workspace data was not loaded; changes will not be saved.");R(false)}})}else{try{const s=localStorage.getItem(storageKey);if(s)V(JSON.parse(s))}catch{}R(true)}return()=>{cancelled=true}},[key,uid,mode,storageKey]);
+ const set:React.Dispatch<React.SetStateAction<WorkspaceData[K]>>=(value)=>{if(!ready){errRef.current("Workspace is loading. Please retry in a moment.");return}dirty.current=true;V(value)};
+ useEffect(()=>{if(!ready||!dirty.current)return;dirty.current=false;if(mode==="cloud"&&uid&&db){setDoc(doc(db,"users",uid,"workspace",key),{value:v,updatedAt:Date.now()}).catch(()=>errRef.current("Cloud save failed. Changes remain in this session; please retry."))}else try{localStorage.setItem(storageKey,JSON.stringify(v))}catch{errRef.current("Local storage save failed.")}},[v,ready,mode,uid,key,storageKey]);
  return [v,set];
 }
