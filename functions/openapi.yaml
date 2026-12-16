@@ -4,10 +4,13 @@ info:
   version: 1.0.0
   description: Fictional property records and assumption-based calculations for private integration testing. Money is in Australian dollars and rates are percentages.
 servers:
+  - url: https://sandbox-zgwwwrb4wq-ts.a.run.app
+    description: Hosted Firebase sandbox. Requires an authorized Google identity and the sandbox token.
   - url: http://127.0.0.1:5001/demo-acquire-intelligence/australia-southeast1/sandbox
-    description: Firebase Functions emulator
+    description: Firebase Functions emulator. Send the sandbox token.
 security:
   - sandboxToken: []
+    googleInvoker: []
 paths:
   /v1/properties/search:
     get:
@@ -144,6 +147,11 @@ components:
     sandboxToken:
       type: http
       scheme: bearer
+    googleInvoker:
+      type: apiKey
+      in: header
+      name: X-Serverless-Authorization
+      description: For the hosted service, send Bearer followed by a Google ID token from a Cloud Run Invoker. Omit in the emulator.
   responses:
     Error:
       description: Request or configuration error

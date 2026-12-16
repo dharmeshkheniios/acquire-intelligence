@@ -6,6 +6,7 @@ const sandboxToken = defineSecret("ACQUIRE_SANDBOX_TOKEN");
 
 export const sandbox = onRequest({
   region: "australia-southeast1",
+  invoker: "private",
   secrets: [sandboxToken],
   minInstances: 0,
   maxInstances: 1,

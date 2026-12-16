@@ -8,6 +8,25 @@ The sandbox is a Firebase HTTPS function with a versioned API. Import [openapi.y
 | GET | `/v1/properties/DEMO-01` | Fictional property characteristics, snapshot date and pricing assumptions. |
 | POST | `/v1/feasibility` | Resale or rental calculation, effective inputs and where each input came from. |
 
+## Call the hosted sandbox
+
+The hosted function is at [sandbox-zgwwwrb4wq-ts.a.run.app](https://sandbox-zgwwwrb4wq-ts.a.run.app). It requires a Google identity with Cloud Run Invoker permission on the sandbox and the application bearer token from [Secret Manager](https://console.cloud.google.com/security/secret-manager/secret/ACQUIRE_SANDBOX_TOKEN/versions?project=acquire-intelligence-c1f07).
+
+For developer testing with an authorized Google account in the Google Cloud CLI:
+
+```powershell
+$base = 'https://sandbox-zgwwwrb4wq-ts.a.run.app'
+$identityToken = gcloud auth print-identity-token
+$token = firebase functions:secrets:access ACQUIRE_SANDBOX_TOKEN --project acquire-intelligence-c1f07
+$headers = @{
+  'X-Serverless-Authorization' = "Bearer $identityToken"
+  Authorization = "Bearer $token"
+}
+Invoke-RestMethod "$base/v1/properties/search?q=Orange" -Headers $headers
+```
+
+For the smoke test, set `ACQUIRE_SANDBOX_URL` to the base URL, `ACQUIRE_GOOGLE_ID_TOKEN` to the Google ID token, and `ACQUIRE_SANDBOX_TOKEN` to the sandbox token. For an automated integration, use a Google identity authorized for the sandbox and mint an ID token whose audience is the hosted base URL. [Google Cloud invocation authentication](https://docs.cloud.google.com/functions/docs/securing/authenticating)
+
 ## Run the Firebase emulator
 
 From the repository root with Node 22 and the Firebase CLI:

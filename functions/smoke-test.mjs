@@ -5,7 +5,9 @@ const base = process.env.ACQUIRE_SANDBOX_URL ??
 const token = process.env.ACQUIRE_SANDBOX_TOKEN;
 if (!token) throw new Error("Set ACQUIRE_SANDBOX_TOKEN before running the sandbox smoke test.");
 
-const headers = { Authorization: `Bearer ${token}` };
+const identityToken = process.env.ACQUIRE_GOOGLE_ID_TOKEN;
+const invocationHeaders = identityToken ? { "X-Serverless-Authorization": `Bearer ${identityToken}` } : {};
+const headers = { ...invocationHeaders, Authorization: `Bearer ${token}` };
 
 async function request(path, expectedStatus, options = {}) {
   const response = await fetch(`${base}/v1${path}`, {
@@ -24,7 +26,7 @@ async function scenario(body, expectedStatus = 200) {
   });
 }
 
-assert.equal((await request("/properties/DEMO-01", 401)).error.code, "unauthorized");
+assert.equal((await request("/properties/DEMO-01", 401, { headers: invocationHeaders })).error.code, "unauthorized");
 const search = await request("/properties/search?q=12%20Sample%20Orchard%20Lane", 200, { headers });
 assert.equal(search.data.results[0].id, "DEMO-01");
 assert.equal(search.meta.dataOrigin, "synthetic");
