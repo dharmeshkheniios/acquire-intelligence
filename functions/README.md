@@ -64,9 +64,24 @@ Expect `401` for missing or invalid credentials, `404` for an unknown property o
 
 The sandbox reads four synthetic records from [the demo fixtures](../app/lib/demo-workspace.ts). Feasibility records whether each assumption came from the caller or a sandbox default.
 
-A scheduled Firebase function checks the [NSW Department of Communities and Justice report](https://dcj.nsw.gov.au/about-us/families-and-communities-statistics/housing-rent-and-sales/rent-and-sales-report.html) every three hours. It discovers the sale and rent editions independently, verifies the government Postcode worksheets, and writes Orange (2800), Bathurst (2795) and Dubbo (2830) into one read-only Firestore snapshot. Sale amounts in the worksheets are converted from thousands of dollars. The benchmark source is [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+A private operator function checks the [NSW Department of Communities and Justice report](https://dcj.nsw.gov.au/about-us/families-and-communities-statistics/housing-rent-and-sales/rent-and-sales-report.html) when an authorized operator requests an update. It discovers the sale and rent editions independently, verifies the government Postcode worksheets, and writes Orange (2800), Bathurst (2795) and Dubbo (2830) into one Firestore snapshot. Sale amounts in the worksheets are converted from thousands of dollars. The benchmark source is [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-The website subscribes to that snapshot and the private API reads it on each benchmark request. The last valid release is retained when a download fails or a workbook changes unexpectedly. The verified [bundled release](../app/lib/market-benchmarks.seed.ts) is used when Firestore is unavailable. It has a null check timestamp. A project operator can trigger an immediate check by running the deployed `firebase-schedule-refreshNswBenchmarks-australia-southeast1` job in Cloud Scheduler.
+The website subscribes to that snapshot and the private API reads it on each benchmark request. The last valid release is retained when a download fails or a workbook changes unexpectedly. The verified [bundled release](../app/lib/market-benchmarks.seed.ts) is used when Firestore is unavailable. It has a null check timestamp.
+
+For a user-requested check and update, an authorized project operator can run this in Google Cloud Shell:
+
+```bash
+invoke_url="$(gcloud functions describe refreshNswBenchmarksOnRequest \
+  --gen2 --region=australia-southeast1 --project=acquire-intelligence-c1f07 \
+  --format='value(serviceConfig.uri)')"
+if [ -n "$invoke_url" ]; then
+  curl --fail-with-body --request POST \
+    --header "Authorization: Bearer $(gcloud auth print-identity-token)" \
+    "$invoke_url"
+fi
+```
+
+The update function uses its own Cloud Run IAM authorization. Website reloads and sandbox requests read the published snapshot.
 
 `GET /v1/market/benchmarks` marks its data as `government_aggregate` and includes `meta.checkedAt`. The headline `sale` series is for non-strata transactions, and `rent` is for three-bedroom houses. Use the period shown in each series. The `salesByTitle` and `rentsByDwelling` arrays include only groups with a published median. A null count means NSW published the figure without the exact count for a small sample.
 

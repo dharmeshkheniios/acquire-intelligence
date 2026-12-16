@@ -1,6 +1,6 @@
 import { benchmarkSource, type BenchmarkSnapshot } from "./market-benchmarks.ts";
 
-// Fallback verified from the NSW DCJ Postcode worksheets. The scheduled snapshot takes precedence.
+// Fallback verified from the NSW DCJ Postcode worksheets. The published Firestore snapshot takes precedence.
 const saleRelease = {"referencePeriod":"2026-Q2","periodLabel":"Apr–Jun 2026","workbookUrl":"https://dcj.nsw.gov.au/content/dam/dcj/dcj-website/documents/about-us/families-and-communities-statistics/housing-and-rent-sales/sales-tables-june-2026-quarter.xlsx","worksheet":"Postcode"} as const;
 const rentRelease = {"referencePeriod":"2026-Q3","periodLabel":"Jul–Sep 2026","workbookUrl":"https://dcj.nsw.gov.au/content/dam/dcj/dcj-website/documents/about-us/families-and-communities-statistics/housing-and-rent-sales/rent-tables-september-2026-quarter.xlsx","worksheet":"Postcode"} as const;
 

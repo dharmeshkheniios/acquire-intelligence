@@ -3,7 +3,6 @@ import { getFirestore } from "firebase-admin/firestore";
 import { logger } from "firebase-functions";
 import { defineSecret } from "firebase-functions/params";
 import { onRequest } from "firebase-functions/v2/https";
-import { onSchedule } from "firebase-functions/v2/scheduler";
 import { benchmarkDocument, type BenchmarkSnapshot } from "../../app/lib/market-benchmarks.ts";
 import { bundledBenchmarks } from "../../app/lib/market-benchmarks.seed.ts";
 import { fetchNswBenchmarks } from "./nsw-benchmarks.ts";
@@ -44,16 +43,19 @@ export const sandbox = onRequest({
   response.set(result.headers).status(result.status).json(result.body);
 });
 
-export const refreshNswBenchmarks = onSchedule({
+export const refreshNswBenchmarksOnRequest = onRequest({
   region: "australia-southeast1",
-  schedule: "17 */3 * * *",
-  timeZone: "Australia/Sydney",
-  retryCount: 2,
-  minBackoffSeconds: 60,
+  invoker: "private",
+  concurrency: 1,
   maxInstances: 1,
   memory: "512MiB",
   timeoutSeconds: 90,
-}, async () => {
+}, async (request, response) => {
+  response.set("Cache-Control", "no-store");
+  if (request.method !== "POST") {
+    response.set("Allow", "POST").status(405).json({ error: "Use POST to request a benchmark update." });
+    return;
+  }
   const snapshot = await fetchNswBenchmarks();
   const reference = benchmarkRef();
   const [incoming] = snapshot.results;
@@ -71,4 +73,5 @@ export const refreshNswBenchmarks = onSchedule({
   logger.info(updated ? "Published NSW postcode benchmark snapshot" : "Kept a newer NSW postcode benchmark snapshot", {
     sales: incoming.sale.referencePeriod, rent: incoming.rent.referencePeriod, checkedAt: snapshot.checkedAt,
   });
+  response.status(200).json({ updated, checkedAt: snapshot.checkedAt });
 });
