@@ -9,3 +9,27 @@
 /* Intelligence workspace */
 .intel{display:grid;gap:18px}.intel .pagehead{margin-bottom:0}.intelbar{padding:16px;display:flex;gap:18px;align-items:end;flex-wrap:wrap}.intelbar>label{min-width:260px;flex:1}.inteltabs{display:flex;gap:5px;flex-wrap:wrap}.inteltabs button{padding:9px 12px;border:1px solid var(--line);background:#fff;color:#53655e;border-radius:7px;font-weight:600}.inteltabs button.active{background:#e0efe7;border-color:#9bc2ad;color:#16573e}.intelmetrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.intelmetric{background:#fff;border:1px solid var(--line);border-radius:10px;padding:20px;display:flex;flex-direction:column;gap:6px;min-width:0}.intelmetric>span{color:#64756c;font-size:13px;font-weight:600}.intelmetric strong{font-size:clamp(21px,2vw,29px);letter-spacing:-.6px;overflow-wrap:anywhere}.intelmetric small{color:#75837a}.comparison-picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.pick{display:flex!important;flex-direction:row!important;gap:9px;align-items:center;border:1px solid var(--line);border-radius:7px;padding:10px;background:#f8faf8}.pick input,.checkline input,.intel table input[type=checkbox]{width:auto!important;min-width:16px;accent-color:#146a53}.pick small,.intel td small{display:block;color:#75837a;font-size:12px;font-weight:400}.intel table{min-width:820px}.intel td{white-space:normal}.intel a{color:#146a53}.riskitem{display:grid;grid-template-columns:1fr 1fr 1.5fr 1fr 1.5fr;gap:12px;align-items:center;padding:15px 0;border-bottom:1px solid var(--line)}.riskitem h3{font-weight:700}.riskitem small{color:#75837a}.reportpreview{display:grid;gap:18px}.checkline{display:flex!important;align-items:center;flex-direction:row!important;gap:10px}.authscreen{min-height:100vh;display:grid;place-items:center;padding:24px;background:#eaf1ec}.authcard{width:min(440px,100%);background:white;border:1px solid var(--line);border-radius:14px;padding:32px;display:grid;gap:18px}.authcard .brand{color:#12382e;padding:0}.authcard h1{font-size:28px;font-weight:700}.cloudstatus{font-size:12px;color:#356653;white-space:nowrap}
 @media(max-width:1050px){.comparison-picks{grid-template-columns:repeat(2,minmax(0,1fr))}.riskitem{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:700px){.intelmetrics,.comparison-picks,.riskitem{grid-template-columns:1fr}.intelbar>label{min-width:100%}.intel .pagehead{align-items:flex-start;flex-direction:column}.inteltabs button{font-size:12px}.intelmetric{padding:14px}}
+
+.auth-google {
+  min-height: 40px;
+  gap: 10px;
+  border-color: #747775;
+  color: #1f1f1f;
+  font-family: "Google Sans", Arial, sans-serif;
+  font-size: 14px;
+}
+.auth-google img { flex: none; height: auto; }
+.authcard .btn:disabled { cursor: wait; opacity: .65; }
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #53655e;
+  font-size: 14px;
+}
+.auth-divider::before, .auth-divider::after {
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+  content: "";
+}
