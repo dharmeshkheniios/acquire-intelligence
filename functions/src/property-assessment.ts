@@ -10,7 +10,7 @@ import type { AssessmentResult, AssessmentSource, PropertyAssessment } from "../
 import { researchPricing } from "./research-pricing.ts";
 
 const model = "gemini-3.5-flash";
-const promptVersion = 1;
+const promptVersion = 2;
 const leaseMs = 55_000;
 const failureCooldownMs = 60_000;
 
@@ -67,7 +67,7 @@ const instructions = [
   "Summarise what the evidence supports, distinguish the advertised asking guide and automated estimates from the hypothetical resale input, and explain the biggest pricing uncertainty.",
   "Use reviewed comparable sales to judge strength. If none are reviewed, state that the available data cannot substantiate an individual valuation or the resale reference.",
   "Postcode medians describe a market, and projected profit is conditional on entered assumptions. Never report unverified condition, compliance, hazards, sale outcomes, or an expected property value.",
-  "Make the commentary qualitative and refer to the supplied source IDs for figures. Do not emit prices, new figures, links, Markdown, buy or sell recommendations, or any claim of external research.",
+  "Keep the commentary qualitative. Name evidence by its ordinary description and put source IDs only in sourceIds. Do not emit prices, new figures, links, Markdown, buy or sell recommendations, or any claim of external research.",
   "Provide two to four short and specific due diligence actions. Cite only source IDs actually present in the supplied data.",
 ].join(" ");
 
@@ -117,9 +117,12 @@ async function review(context: ReturnType<typeof assessmentContext>) {
     !Array.isArray(value.sourceIds) || !value.sourceIds.length || !value.sourceIds.every(id => ids.has(id))) {
     throw new Error("Gemini returned an invalid assessment");
   }
+  const commentary = (text: string) => text.replace(/ ?\(([^()]+)\)/g, (match, references: string) =>
+    references.split(",").every(id => ids.has(id.trim())) ? "" : match,
+  ).trim();
   return {
-    summary: value.summary.trim(), pricing: value.pricing.trim(),
-    dueDiligence: value.dueDiligence.map(item => item.trim()), sourceIds: [...new Set(value.sourceIds)],
+    summary: commentary(value.summary), pricing: commentary(value.pricing),
+    dueDiligence: value.dueDiligence.map(commentary), sourceIds: [...new Set(value.sourceIds)],
   };
 }
 
