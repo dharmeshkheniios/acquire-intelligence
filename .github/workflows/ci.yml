@@ -2,16 +2,36 @@ name: Verify
 on:
   push:
   pull_request:
+permissions:
+  contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_FIREBASE_API_KEY: ${{ vars.NEXT_PUBLIC_FIREBASE_API_KEY }}
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.NEXT_PUBLIC_FIREBASE_PROJECT_ID }}
+      NEXT_PUBLIC_FIREBASE_APP_ID: ${{ vars.NEXT_PUBLIC_FIREBASE_APP_ID }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
         with:
-          node-version: '22'
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
           cache: npm
       - run: npm ci
       - run: npm run test
       - run: npm run typecheck
+      - name: Verify Firebase configuration
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: node scripts/check-config.mjs
       - run: npm run build
+      - name: Upload Firebase Hosting build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v6
+        with:
+          name: firebase-hosting-build
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
