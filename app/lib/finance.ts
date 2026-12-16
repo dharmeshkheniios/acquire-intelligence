@@ -1,5 +1,11 @@
 export interface ResaleInputs { price:number; sale:number; repairs:number; fixedCosts:number; purchaseRate:number; sellingRate:number; targetRoi:number }
 export interface RentalInputs { price:number; repairs:number; acquisitionCosts:number; weeklyRent:number; vacancyWeeks:number; annualExpenses:number; managementRate:number; depositRate:number; interestRate:number; termYears:number; loanType:"Interest only"|"Principal & interest" }
+export function defaultResaleInputs(property: { price: number; arv: number; repairs: number; other: number }): ResaleInputs {
+  return {
+    price: property.price, sale: property.arv, repairs: property.repairs, fixedCosts: property.other,
+    purchaseRate: 0, sellingRate: 0, targetRoi: 15,
+  };
+}
 export const nz=(n:number)=>Number.isFinite(n)?Math.max(0,n):0;
 export function resale(p:ResaleInputs){
  const price=nz(p.price),sale=nz(p.sale),repairs=nz(p.repairs),fixed=nz(p.fixedCosts),purchaseRate=nz(p.purchaseRate)/100,sellRate=nz(p.sellingRate)/100,target=nz(p.targetRoi)/100;

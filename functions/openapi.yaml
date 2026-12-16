@@ -1,0 +1,203 @@
+openapi: 3.1.0
+info:
+  title: Acquire Property Intelligence Sandbox
+  version: 1.0.0
+  description: Fictional property records and assumption-based calculations for private integration testing. Money is in Australian dollars and rates are percentages.
+servers:
+  - url: http://127.0.0.1:5001/demo-acquire-intelligence/australia-southeast1/sandbox
+    description: Firebase Functions emulator
+security:
+  - sandboxToken: []
+paths:
+  /v1/properties/search:
+    get:
+      operationId: searchProperties
+      summary: Find fictional properties by address, suburb, state or demo ID
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: {type: string, minLength: 2, maxLength: 120}
+          example: 12 Sample Orchard Lane, Orange
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 25, default: 10}
+      responses:
+        '200':
+          description: Matched properties and total before applying the limit
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  meta: {$ref: '#/components/schemas/Metadata'}
+                  data:
+                    type: object
+                    required: [total, results]
+                    properties:
+                      total: {type: integer, minimum: 0}
+                      results:
+                        type: array
+                        items: {$ref: '#/components/schemas/PropertySummary'}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/properties/{propertyId}:
+    get:
+      operationId: getProperty
+      summary: Get fictional property facts and seeded pricing assumptions
+      parameters:
+        - name: propertyId
+          in: path
+          required: true
+          schema: {type: string}
+          example: DEMO-01
+      responses:
+        '200':
+          description: Property details
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  meta: {$ref: '#/components/schemas/Metadata'}
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/PropertySummary'
+                      - type: object
+                        required: [propertyType, bedrooms, bathrooms, landAreaSquareMetres, snapshotDate, pricingAssumptions]
+                        properties:
+                          propertyType: {type: string}
+                          bedrooms: {type: integer}
+                          bathrooms: {type: integer}
+                          landAreaSquareMetres: {type: number}
+                          snapshotDate: {type: string, format: date}
+                          pricingAssumptions:
+                            type: object
+                            required: [purchasePrice, resalePrice, weeklyRent, source]
+                            properties:
+                              purchasePrice: {type: number}
+                              resalePrice: {type: number}
+                              weeklyRent: {type: [number, 'null']}
+                              source: {const: synthetic_fixture}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/feasibility:
+    post:
+      operationId: calculateFeasibility
+      summary: Evaluate a resale or rental scenario
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [propertyId, strategy]
+                  additionalProperties: false
+                  properties:
+                    propertyId: {type: string}
+                    strategy: {const: resale}
+                    assumptions: {$ref: '#/components/schemas/ResaleAssumptions'}
+                - type: object
+                  required: [propertyId, strategy]
+                  additionalProperties: false
+                  properties:
+                    propertyId: {type: string}
+                    strategy: {const: rental}
+                    assumptions: {$ref: '#/components/schemas/RentalAssumptions'}
+            examples:
+              suggestedResale:
+                value: {propertyId: DEMO-01, strategy: resale, assumptions: {sale: 562500}}
+              rentalPreset:
+                value: {propertyId: DEMO-02, strategy: rental}
+      responses:
+        '200':
+          description: Calculation with effective inputs and their sources
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  meta: {$ref: '#/components/schemas/Metadata'}
+                  data:
+                    type: object
+                    required: [propertyId, strategy, methodology, inputs, assumptionSources, result]
+                    properties:
+                      propertyId: {type: string}
+                      strategy: {enum: [resale, rental]}
+                      methodology: {const: assumption_based_scenario}
+                      inputs:
+                        anyOf:
+                          - $ref: '#/components/schemas/ResaleAssumptions'
+                          - $ref: '#/components/schemas/RentalAssumptions'
+                      assumptionSources:
+                        type: object
+                        additionalProperties: {enum: [sandbox_default, caller]}
+                      result:
+                        description: Resale returns total, profit, roi, maxOffer, breakEven, purchasing, selling, stress10 and stress20. Rental returns loan, cash, gross, effective, management, noi, debt, annualCash, weeklyCash, grossYield, netYield and cashOnCash.
+                        type: object
+                        additionalProperties: {type: [number, 'null']}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    sandboxToken:
+      type: http
+      scheme: bearer
+  responses:
+    Error:
+      description: Request or configuration error
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: object
+                required: [code, message]
+                properties:
+                  code: {type: string}
+                  message: {type: string}
+  schemas:
+    Metadata:
+      type: object
+      required: [dataset, dataOrigin, currency]
+      properties:
+        dataset: {const: acquire-demo-v1}
+        dataOrigin: {const: synthetic}
+        currency: {const: AUD}
+    PropertySummary:
+      type: object
+      required: [id, address, suburb, state]
+      properties:
+        id: {type: string}
+        address: {type: string}
+        suburb: {type: string}
+        state: {type: string}
+    ResaleAssumptions:
+      type: object
+      additionalProperties: false
+      properties:
+        price: {type: number, minimum: 0, maximum: 1000000000}
+        sale: {type: number, minimum: 0, maximum: 1000000000}
+        repairs: {type: number, minimum: 0, maximum: 1000000000}
+        fixedCosts: {type: number, minimum: 0, maximum: 1000000000}
+        purchaseRate: {type: number, minimum: 0, maximum: 100}
+        sellingRate: {type: number, minimum: 0, maximum: 99.9}
+        targetRoi: {type: number, minimum: 0, maximum: 1000}
+    RentalAssumptions:
+      type: object
+      additionalProperties: false
+      properties:
+        price: {type: number, minimum: 0, maximum: 1000000000}
+        repairs: {type: number, minimum: 0, maximum: 1000000000}
+        acquisitionCosts: {type: number, minimum: 0, maximum: 1000000000}
+        weeklyRent: {type: number, minimum: 0, maximum: 1000000000}
+        vacancyWeeks: {type: number, minimum: 0, maximum: 52}
+        annualExpenses: {type: number, minimum: 0, maximum: 1000000000}
+        managementRate: {type: number, minimum: 0, maximum: 100}
+        depositRate: {type: number, minimum: 0, maximum: 100}
+        interestRate: {type: number, minimum: 0, maximum: 100}
+        termYears: {type: number, minimum: 1, maximum: 50}
+        loanType: {enum: ['Interest only', 'Principal & interest']}

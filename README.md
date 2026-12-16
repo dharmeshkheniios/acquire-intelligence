@@ -29,3 +29,7 @@ The deployment script checks configuration, builds the static export and deploys
 - Independent evidence includes publicly reported estimates for 30 Leura Road and 96 Durham Street. These are **current-value estimates**, not after-renovation values.
 - No automated valuation, zoning checks, official tax calculations, or licensed listing feed yet. Source/license authorization must precede automated ingestion. All financial calculations are decision-support scenarios.
 - CI runs numerical tests, TypeScript checking and production build.
+
+## Private API sandbox
+
+The [Firebase Functions sandbox](functions/README.md) provides authenticated address search, property details and resale or rental feasibility using the fictional demo fixtures. Import its [OpenAPI contract](functions/openapi.yaml) to test an integration.

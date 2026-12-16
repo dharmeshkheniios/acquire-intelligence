@@ -1,0 +1,59 @@
+# Private Firebase API sandbox
+
+The sandbox is a Firebase HTTPS function with a versioned API. Import [openapi.yaml](openapi.yaml) into an API client, or use the requests below. Send the bearer token from a trusted backend or an API testing tool.
+
+| Method | Path | Result |
+| --- | --- | --- |
+| GET | `/v1/properties/search?q=Orange` | Demo address matches and stable IDs. Pass `limit` to cap results. |
+| GET | `/v1/properties/DEMO-01` | Fictional property characteristics, snapshot date and pricing assumptions. |
+| POST | `/v1/feasibility` | Resale or rental calculation, effective inputs and where each input came from. |
+
+## Run the Firebase emulator
+
+From the repository root with Node 22 and the Firebase CLI:
+
+```powershell
+npm ci --prefix functions
+npm run --prefix functions build
+if (Test-Path functions/.secret.local) { throw 'Reuse your existing emulator token.' }
+$env:ACQUIRE_SANDBOX_TOKEN = node -p "require('node:crypto').randomBytes(32).toString('base64url')"
+"ACQUIRE_SANDBOX_TOKEN=$env:ACQUIRE_SANDBOX_TOKEN" | Set-Content functions/.secret.local
+firebase emulators:start --only functions --project demo-acquire-intelligence
+```
+
+In a second PowerShell session at the repository root, read the local token and call all three routes:
+
+```powershell
+$base = 'http://127.0.0.1:5001/demo-acquire-intelligence/australia-southeast1/sandbox'
+$token = (Get-Content functions/.secret.local -Raw).Trim() -replace '^ACQUIRE_SANDBOX_TOKEN=', ''
+$headers = @{ Authorization = "Bearer $token" }
+Invoke-RestMethod "$base/v1/properties/search?q=12%20Sample%20Orchard%20Lane" -Headers $headers
+Invoke-RestMethod "$base/v1/properties/DEMO-01" -Headers $headers
+Invoke-RestMethod "$base/v1/feasibility" -Headers $headers -Method Post -ContentType application/json -Body '{"propertyId":"DEMO-01","strategy":"resale","assumptions":{"sale":562500}}'
+```
+
+For a repeatable check, set `$env:ACQUIRE_SANDBOX_TOKEN = $token` and run
+`node functions/smoke-test.mjs`. Set `ACQUIRE_SANDBOX_URL` to run it against a hosted function.
+
+With the seeded resale scenario for `DEMO-01`, estimated profit is A$71,780. Overriding the sale price to A$562,500 gives A$10,655. To try the rental model, send `{"propertyId":"DEMO-02","strategy":"rental"}`. For another property, provide `weeklyRent` and `acquisitionCosts` explicitly.
+
+Expect `401` for missing or invalid credentials, `404` for an unknown property, and `422` for invalid or missing scenario inputs. An address search with no matches returns an empty list and `200`.
+
+## Where the prices come from
+
+The sandbox reads four synthetic records from [the demo fixtures](../app/lib/demo-workspace.ts). It makes zero database queries and uses zero external price feeds. The response marks the dataset as `synthetic` and records whether each assumption came from the caller or a sandbox default.
+
+The dashboard's normal research portfolio contains manually recorded NSW listing snapshots and editable assumptions. Its evidence register keeps reported sales and published current-value estimates as separate categories. An explicitly selected comparable median or estimate can be copied into a sale scenario. Firebase Authentication identifies users and Firestore stores their workspace edits.
+
+Resale profit is assumed sale price minus purchase, renovation, fixed costs, purchase percentage costs and selling percentage costs. ROI is profit divided by total cost. The rental calculation takes assumed weekly rent, subtracts vacancy and operating expenses, then subtracts interest-only or amortised debt service. These calculations describe scenarios from their inputs.
+
+## Deploy to Firebase
+
+A hosted Cloud Function needs a Firebase project on Blaze. Use the existing project after billing is enabled, set a dedicated 32-character-or-longer random base64url token in Secret Manager, and deploy the sandbox codebase:
+
+```powershell
+firebase functions:secrets:set ACQUIRE_SANDBOX_TOKEN --project acquire-intelligence-c1f07
+firebase deploy --only functions:sandbox --project acquire-intelligence-c1f07
+```
+
+Use the HTTPS base URL printed by Firebase for partner requests. Provision a fresh token for the hosted function and keep it in your server-side secret store.

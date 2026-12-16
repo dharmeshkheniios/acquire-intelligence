@@ -8,4 +8,6 @@ out/
 .firebase/
 firebase-debug.log*
 coverage/
+functions/lib/
+functions/.secret.local
 *.tsbuildinfo
