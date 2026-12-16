@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Acquire Property Intelligence Sandbox
-  version: 1.0.0
-  description: Fictional property records and assumption-based calculations for private integration testing. Money is in Australian dollars and rates are percentages.
+  version: 1.1.0
+  description: Fictional property records and assumption-based calculations alongside published NSW postcode benchmarks. Money is in Australian dollars and rates are percentages.
 servers:
   - url: https://sandbox-zgwwwrb4wq-ts.a.run.app
     description: Hosted Firebase sandbox. Requires an authorized Google identity and the sandbox token.
@@ -12,6 +12,40 @@ security:
   - sandboxToken: []
     googleInvoker: []
 paths:
+  /v1/market/benchmarks:
+    get:
+      operationId: getMarketBenchmarks
+      summary: Get published NSW postcode sale and rent benchmarks
+      parameters:
+        - name: postcode
+          in: query
+          description: Omit to get all covered postcodes, or request one of 2800 (Orange), 2795 (Bathurst) and 2830 (Dubbo).
+          schema: {type: string, pattern: '^[0-9]{4}$'}
+          example: '2800'
+      responses:
+        '200':
+          description: Postcode benchmarks with reporting periods, sample counts and sources
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  meta:
+                    type: object
+                    required: [dataset, dataOrigin, currency]
+                    properties:
+                      dataset: {const: nsw-dcj-postcode-benchmarks}
+                      dataOrigin: {const: government_aggregate}
+                      currency: {const: AUD}
+                  data:
+                    type: object
+                    required: [results]
+                    properties:
+                      results:
+                        type: array
+                        items: {$ref: '#/components/schemas/MarketBenchmark'}
+        default: {$ref: '#/components/responses/Error'}
   /v1/properties/search:
     get:
       operationId: searchProperties
@@ -68,13 +102,17 @@ paths:
                     allOf:
                       - $ref: '#/components/schemas/PropertySummary'
                       - type: object
-                        required: [propertyType, bedrooms, bathrooms, landAreaSquareMetres, snapshotDate, pricingAssumptions]
+                        required: [propertyType, bedrooms, bathrooms, landAreaSquareMetres, snapshotDate, pricingAssumptions, marketBenchmark]
                         properties:
                           propertyType: {type: string}
                           bedrooms: {type: integer}
                           bathrooms: {type: integer}
                           landAreaSquareMetres: {type: number}
                           snapshotDate: {type: string, format: date}
+                          marketBenchmark:
+                            anyOf:
+                              - $ref: '#/components/schemas/MarketBenchmark'
+                              - {type: 'null'}
                           pricingAssumptions:
                             type: object
                             required: [purchasePrice, resalePrice, weeklyRent, source]
@@ -125,11 +163,16 @@ paths:
                   meta: {$ref: '#/components/schemas/Metadata'}
                   data:
                     type: object
-                    required: [propertyId, strategy, methodology, inputs, assumptionSources, result]
+                    required: [propertyId, strategy, methodology, inputs, assumptionSources, result, marketBenchmark]
                     properties:
                       propertyId: {type: string}
                       strategy: {enum: [resale, rental]}
                       methodology: {const: assumption_based_scenario}
+                      marketBenchmark:
+                        description: Context for the postcode. Calculations use the inputs below.
+                        anyOf:
+                          - $ref: '#/components/schemas/MarketBenchmark'
+                          - {type: 'null'}
                       inputs:
                         anyOf:
                           - $ref: '#/components/schemas/ResaleAssumptions'
@@ -170,11 +213,62 @@ components:
   schemas:
     Metadata:
       type: object
+      description: Provenance for property fixture and scenario data. The nested marketBenchmark carries separate government source information.
       required: [dataset, dataOrigin, currency]
       properties:
         dataset: {const: acquire-demo-v1}
         dataOrigin: {const: synthetic}
         currency: {const: AUD}
+    MarketBenchmark:
+      type: object
+      required: [locality, postcode, state, geography, currency, source, sale, rent]
+      properties:
+        locality: {type: string, example: Orange}
+        postcode: {type: string, example: '2800'}
+        state: {const: NSW}
+        geography: {const: postcode}
+        currency: {const: AUD}
+        source:
+          type: object
+          required: [publisher, report, reportUrl, license, licenseUrl]
+          properties:
+            publisher: {type: string}
+            report: {type: string}
+            reportUrl: {type: string, format: uri}
+            license: {type: string}
+            licenseUrl: {type: string, format: uri}
+        sale:
+          allOf:
+            - $ref: '#/components/schemas/BenchmarkSeries'
+            - type: object
+              required: [median, firstQuartile, thirdQuartile, salesCount]
+              properties:
+                dwellingType: {const: Non-strata}
+                median: {type: number, example: 765000}
+                firstQuartile: {type: number}
+                thirdQuartile: {type: number}
+                salesCount: {type: integer, minimum: 1}
+        rent:
+          allOf:
+            - $ref: '#/components/schemas/BenchmarkSeries'
+            - type: object
+              required: [bedrooms, medianWeekly, firstQuartileWeekly, thirdQuartileWeekly, newBondsCount]
+              properties:
+                dwellingType: {const: House}
+                bedrooms: {const: 3}
+                medianWeekly: {type: number, example: 570}
+                firstQuartileWeekly: {type: number}
+                thirdQuartileWeekly: {type: number}
+                newBondsCount: {type: integer, minimum: 1}
+    BenchmarkSeries:
+      type: object
+      required: [dwellingType, referencePeriod, periodLabel, workbookUrl, worksheet]
+      properties:
+        dwellingType: {type: string}
+        referencePeriod: {type: string, pattern: '^[0-9]{4}-Q[1-4]$'}
+        periodLabel: {type: string}
+        workbookUrl: {type: string, format: uri}
+        worksheet: {type: string}
     PropertySummary:
       type: object
       required: [id, address, suburb, state]

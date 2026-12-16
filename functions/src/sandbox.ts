@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { demoWorkspace } from "../../app/lib/demo-workspace.ts";
 import { defaultResaleInputs, rental, resale, type RentalInputs, type ResaleInputs } from "../../app/lib/finance.ts";
+import { marketBenchmarkFor, nswMarketBenchmarks } from "../../app/lib/market-benchmarks.ts";
 
 export type SandboxRequest = {
   method: string;
@@ -12,6 +13,7 @@ export type SandboxRequest = {
 
 const properties = demoWorkspace["acquire-au-properties-v1"];
 const meta = { dataset: "acquire-demo-v1", dataOrigin: "synthetic", currency: "AUD" } as const;
+const benchmarkMeta = { dataset: "nsw-dcj-postcode-benchmarks", dataOrigin: "government_aggregate", currency: "AUD" } as const;
 const tokenPattern = /^[A-Za-z0-9_-]{32,128}$/;
 const maxBodyBytes = 16 * 1024;
 const money = [0, 1_000_000_000] as const;
@@ -88,6 +90,19 @@ function requireProperty(id: string) {
   return property;
 }
 
+function marketBenchmarks(query: URLSearchParams) {
+  const postcodes = query.getAll("postcode");
+  if (postcodes.length === 0) {
+    return json(200, { data: { results: nswMarketBenchmarks }, meta: benchmarkMeta });
+  }
+  if (postcodes.length !== 1 || !/^\d{4}$/.test(postcodes[0])) {
+    throw new RequestError(400, "invalid_postcode", "Provide a single four-digit postcode.");
+  }
+  const benchmark = nswMarketBenchmarks.find(item => item.postcode === postcodes[0]);
+  if (!benchmark) throw new RequestError(404, "benchmark_not_found", "No benchmark is available for this postcode.");
+  return json(200, { data: { results: [benchmark] }, meta: benchmarkMeta });
+}
+
 function propertyDetails(id: string) {
   const property = requireProperty(id);
   return success({
@@ -100,6 +115,7 @@ function propertyDetails(id: string) {
     bathrooms: property.baths,
     landAreaSquareMetres: property.sqft,
     snapshotDate: property.date,
+    marketBenchmark: marketBenchmarkFor(property.city, property.state) ?? null,
     pricingAssumptions: {
       purchasePrice: property.price,
       resalePrice: property.arv,
@@ -169,7 +185,12 @@ function feasibility(request: SandboxRequest) {
   const overrides = body.assumptions === undefined ? {} : body.assumptions;
   if (!isRecord(overrides)) throw new RequestError(422, "invalid_assumptions", "assumptions must be a JSON object.");
   const property = requireProperty(body.propertyId);
-  const scenario = { propertyId: property.id, strategy: body.strategy, methodology: "assumption_based_scenario" };
+  const scenario = {
+    propertyId: property.id,
+    strategy: body.strategy,
+    methodology: "assumption_based_scenario",
+    marketBenchmark: marketBenchmarkFor(property.city, property.state) ?? null,
+  };
   if (body.strategy === "resale") {
     const defaults = demoWorkspace["resale-models"][property.id] ?? defaultResaleInputs(property);
     const model = scenarioInputs<ResaleInputs>(defaults, overrides, resaleRules);
@@ -204,6 +225,10 @@ export function handleSandboxRequest(request: SandboxRequest, token: string | un
   try {
     const url = new URL(request.path, "https://sandbox.invalid");
     const path = url.pathname.replace(/\/$/, "");
+    if (path === "/v1/market/benchmarks") {
+      return request.method === "GET" ? marketBenchmarks(url.searchParams)
+        : failure(405, "method_not_allowed", "Use GET for market benchmarks.", { Allow: "GET" });
+    }
     if (path === "/v1/properties/search") {
       return request.method === "GET" ? search(url.searchParams)
         : failure(405, "method_not_allowed", "Use GET for property search.", { Allow: "GET" });

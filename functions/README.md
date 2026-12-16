@@ -5,8 +5,9 @@ The sandbox is a Firebase HTTPS function with a versioned API. Import [openapi.y
 | Method | Path | Result |
 | --- | --- | --- |
 | GET | `/v1/properties/search?q=Orange` | Demo address matches and stable IDs. Pass `limit` to cap results. |
-| GET | `/v1/properties/DEMO-01` | Fictional property characteristics, snapshot date and pricing assumptions. |
-| POST | `/v1/feasibility` | Resale or rental calculation, effective inputs and where each input came from. |
+| GET | `/v1/properties/DEMO-01` | Fictional property characteristics, pricing assumptions and the applicable postcode benchmark. |
+| POST | `/v1/feasibility` | Resale or rental calculation, effective inputs, input provenance and postcode market context. |
+| GET | `/v1/market/benchmarks?postcode=2800` | Published postcode sale and rental benchmarks, quartiles, sample counts, reporting periods and source links. Omit `postcode` for all three areas. |
 
 ## Call the hosted sandbox
 
@@ -40,7 +41,7 @@ $env:ACQUIRE_SANDBOX_TOKEN = node -p "require('node:crypto').randomBytes(32).toS
 firebase emulators:start --only functions --project demo-acquire-intelligence
 ```
 
-In a second PowerShell session at the repository root, read the local token and call all three routes:
+In a second PowerShell session at the repository root, read the local token and try the routes:
 
 ```powershell
 $base = 'http://127.0.0.1:5001/demo-acquire-intelligence/australia-southeast1/sandbox'
@@ -48,6 +49,7 @@ $token = (Get-Content functions/.secret.local -Raw).Trim() -replace '^ACQUIRE_SA
 $headers = @{ Authorization = "Bearer $token" }
 Invoke-RestMethod "$base/v1/properties/search?q=12%20Sample%20Orchard%20Lane" -Headers $headers
 Invoke-RestMethod "$base/v1/properties/DEMO-01" -Headers $headers
+Invoke-RestMethod "$base/v1/market/benchmarks?postcode=2800" -Headers $headers
 Invoke-RestMethod "$base/v1/feasibility" -Headers $headers -Method Post -ContentType application/json -Body '{"propertyId":"DEMO-01","strategy":"resale","assumptions":{"sale":562500}}'
 ```
 
@@ -56,11 +58,15 @@ For a repeatable check, set `$env:ACQUIRE_SANDBOX_TOKEN = $token` and run
 
 With the seeded resale scenario for `DEMO-01`, estimated profit is A$71,780. Overriding the sale price to A$562,500 gives A$10,655. To try the rental model, send `{"propertyId":"DEMO-02","strategy":"rental"}`. For another property, provide `weeklyRent` and `acquisitionCosts` explicitly.
 
-Expect `401` for missing or invalid credentials, `404` for an unknown property, and `422` for invalid or missing scenario inputs. An address search with no matches returns an empty list and `200`.
+Expect `401` for missing or invalid credentials, `404` for an unknown property or unsupported benchmark postcode, and `422` for invalid or missing scenario inputs. An address search with no matches returns an empty list and `200`.
 
 ## Where the prices come from
 
-The sandbox reads four synthetic records from [the demo fixtures](../app/lib/demo-workspace.ts). It makes zero database queries and uses zero external price feeds. The response marks the dataset as `synthetic` and records whether each assumption came from the caller or a sandbox default.
+The sandbox reads four synthetic records from [the demo fixtures](../app/lib/demo-workspace.ts). Feasibility records whether each assumption came from the caller or a sandbox default.
+
+The website and API use a shared, versioned snapshot of the NSW Department of Communities and Justice Rent and Sales Report under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [government March 2026 sale workbook](https://sheriff.nsw.gov.au/content/dam/dcj/dcj-website/documents/about-us/families-and-communities-statistics/housing-and-rent-sales/sales-tables-march-2026-quarter.xlsx) reports non-strata sales. The [government June 2026 rental workbook](https://sheriff.nsw.gov.au/content/dam/dcj/dcj-website/documents/about-us/families-and-communities-statistics/housing-and-rent-sales/rent-tables-june-2026-quarter.xlsx) reports new rental bonds for three-bedroom houses. Both use the `Postcode` worksheet. The sale amounts are converted from thousands to dollars. The snapshot covers Orange (2800), Bathurst (2795) and Dubbo (2830). Update [the shared snapshot](../app/lib/market-benchmarks.ts) after verifying the next release.
+
+`GET /v1/market/benchmarks` marks its data as `government_aggregate`. Property details and feasibility include the same record in `data.marketBenchmark`, separate from the demo assumptions. An area median is market context. Pass a value explicitly in `assumptions` to use it in a calculation.
 
 The dashboard's normal research portfolio contains manually recorded NSW listing snapshots and editable assumptions. Its evidence register keeps reported sales and published current-value estimates as separate categories. An explicitly selected comparable median or estimate can be copied into a sale scenario. Firebase Authentication identifies users and Firestore stores their workspace edits.
 
