@@ -23,14 +23,25 @@ export default function TeamSettings() {
   const permitted=memberRoles.filter(next=>team&&canManageMember(team.role,next));
   const refresh=async ()=>{
     if (!team||!admin) return;
-    setDetails(await teamRequest<TeamDetails>({action:"details",teamId:team.id}));
+    const next=await teamRequest<TeamDetails>({action:"details",teamId:team.id});
+    setDetails(next);
+    setError("");
   };
   useEffect(()=>{
     if(!admin||!team)return;
     let current=true;
-    teamRequest<TeamDetails>({action:"details",teamId:team.id}).then(d=>{if(current)setDetails(d)},
-      e=>{if(current)setError(e instanceof Error?e.message:"Team settings could not load.")});
-    return ()=>{current=false};
+    let retry:number|undefined;
+    const load=(attempt:number)=>{
+      teamRequest<TeamDetails>({action:"details",teamId:team.id}).then(d=>{
+        if(current){setDetails(d);setError("")}
+      },()=>{
+        if(!current)return;
+        if(attempt===0) retry=window.setTimeout(()=>load(1),850);
+        else setError("Team settings could not load. Use Refresh integration status to try again.");
+      });
+    };
+    load(0);
+    return ()=>{current=false;window.clearTimeout(retry)};
   },[team?.id,admin]);
 
   useEffect(()=>{
