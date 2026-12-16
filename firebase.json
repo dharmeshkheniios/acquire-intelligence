@@ -13,7 +13,6 @@
       ".secret.local",
       "firebase-debug.log",
       "firebase-debug.*.log",
-      "src",
       "tsconfig.json",
       "README.md",
       "openapi.yaml"
