@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Acquire Property Intelligence Sandbox
-  version: 1.2.0
+  version: 1.3.0
   description: Fictional property records and assumption-based calculations alongside published NSW postcode benchmarks. Money is in Australian dollars and rates are percentages.
 servers:
   - url: https://sandbox-zgwwwrb4wq-ts.a.run.app
@@ -33,11 +33,15 @@ paths:
                 properties:
                   meta:
                     type: object
-                    required: [dataset, dataOrigin, currency, checkedAt]
+                    required: [dataset, dataOrigin, currency, checkedAt, refreshedAt]
                     properties:
                       dataset: {const: nsw-dcj-postcode-benchmarks}
                       dataOrigin: {const: government_aggregate}
                       currency: {const: AUD}
+                      refreshedAt:
+                        type: [string, 'null']
+                        format: date-time
+                        description: When changed benchmark data was last published.
                       checkedAt:
                         type: [string, 'null']
                         format: date-time
@@ -106,7 +110,7 @@ paths:
                     allOf:
                       - $ref: '#/components/schemas/PropertySummary'
                       - type: object
-                        required: [propertyType, bedrooms, bathrooms, landAreaSquareMetres, snapshotDate, pricingAssumptions, marketBenchmark, matchedRentBenchmark, marketBenchmarkCheckedAt]
+                        required: [propertyType, bedrooms, bathrooms, landAreaSquareMetres, snapshotDate, pricingAssumptions, marketBenchmark, matchedRentBenchmark, marketBenchmarkCheckedAt, marketBenchmarkRefreshedAt]
                         properties:
                           propertyType: {type: string}
                           bedrooms: {type: integer}
@@ -119,6 +123,7 @@ paths:
                               - {type: 'null'}
                           matchedRentBenchmark: {$ref: '#/components/schemas/MatchedRentBenchmark'}
                           marketBenchmarkCheckedAt: {type: [string, 'null'], format: date-time}
+                          marketBenchmarkRefreshedAt: {type: [string, 'null'], format: date-time}
                           pricingAssumptions:
                             type: object
                             required: [purchasePrice, resalePrice, weeklyRent, source]
@@ -169,7 +174,7 @@ paths:
                   meta: {$ref: '#/components/schemas/Metadata'}
                   data:
                     type: object
-                    required: [propertyId, strategy, methodology, inputs, assumptionSources, result, marketBenchmark, matchedRentBenchmark, marketBenchmarkCheckedAt]
+                    required: [propertyId, strategy, methodology, inputs, assumptionSources, result, marketBenchmark, matchedRentBenchmark, marketBenchmarkCheckedAt, marketBenchmarkRefreshedAt]
                     properties:
                       propertyId: {type: string}
                       strategy: {enum: [resale, rental]}
@@ -181,6 +186,7 @@ paths:
                           - {type: 'null'}
                       matchedRentBenchmark: {$ref: '#/components/schemas/MatchedRentBenchmark'}
                       marketBenchmarkCheckedAt: {type: [string, 'null'], format: date-time}
+                      marketBenchmarkRefreshedAt: {type: [string, 'null'], format: date-time}
                       inputs:
                         anyOf:
                           - $ref: '#/components/schemas/ResaleAssumptions'

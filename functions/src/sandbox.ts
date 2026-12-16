@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { demoWorkspace } from "../../app/lib/demo-workspace.ts";
 import { defaultResaleInputs, rental, resale, type RentalInputs, type ResaleInputs } from "../../app/lib/finance.ts";
-import { marketBenchmarkFor, rentBenchmarkFor, type BenchmarkSnapshot } from "../../app/lib/market-benchmarks.ts";
+import { lastBenchmarkRefresh, marketBenchmarkFor, rentBenchmarkFor, type BenchmarkSnapshot } from "../../app/lib/market-benchmarks.ts";
 import { bundledBenchmarks } from "../../app/lib/market-benchmarks.seed.ts";
 
 export type SandboxRequest = {
@@ -100,7 +100,10 @@ async function marketBenchmarks(query: URLSearchParams, readBenchmarks: ReadBenc
   const snapshot = await readBenchmarks();
   const results = postcodes.length ? snapshot.results.filter(item => item.postcode === postcodes[0]) : snapshot.results;
   if (!results.length) throw new RequestError(404, "benchmark_not_found", "No benchmark is available for this postcode.");
-  return json(200, { data: { results }, meta: { ...benchmarkMeta, checkedAt: snapshot.checkedAt } });
+  return json(200, {
+    data: { results },
+    meta: { ...benchmarkMeta, checkedAt: snapshot.checkedAt, refreshedAt: lastBenchmarkRefresh(snapshot) },
+  });
 }
 
 async function propertyMarketContext(property: ReturnType<typeof requireProperty>, readBenchmarks: ReadBenchmarks) {
@@ -110,6 +113,7 @@ async function propertyMarketContext(property: ReturnType<typeof requireProperty
     marketBenchmark: benchmark ?? null,
     matchedRentBenchmark: benchmark ? rentBenchmarkFor(benchmark, property.type, property.beds) ?? null : null,
     marketBenchmarkCheckedAt: snapshot.checkedAt,
+    marketBenchmarkRefreshedAt: lastBenchmarkRefresh(snapshot),
   };
 }
 

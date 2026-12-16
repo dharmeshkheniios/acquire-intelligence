@@ -1,8 +1,34 @@
 import { money, type Property } from "./data";
-import { useWorkspace } from "./lib/cloud";
-import { benchmarkSource, marketBenchmarkFor, rentBenchmarkFor, type RentBenchmark } from "./lib/market-benchmarks";
+import { RefreshCw } from "lucide-react";
+import { useBenchmarkRefresh, useWorkspace } from "./lib/cloud";
+import { benchmarkSource, lastBenchmarkRefresh, marketBenchmarkFor, rentBenchmarkFor, type RentBenchmark } from "./lib/market-benchmarks";
 
 type Subject = Pick<Property, "city" | "state" | "type" | "beds">;
+
+const sydneyDate = new Intl.DateTimeFormat("en-AU", {
+  dateStyle: "medium", timeStyle: "short", timeZone: "Australia/Sydney",
+});
+
+function BenchmarkDate({ label, value }: { label: string; value: string | null }) {
+  return <span><strong>{label}</strong>{" "}
+    {value ? <time dateTime={value}>{sydneyDate.format(new Date(value))}</time> : "Unavailable"}
+  </span>;
+}
+
+function RefreshControl() {
+  const { enabled, pending, message, refresh } = useBenchmarkRefresh();
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <button className="btn" type="button" disabled={!enabled || pending} onClick={() => void refresh()}>
+        <RefreshCw size={15} className={pending ? "animate-spin" : undefined} aria-hidden="true"/>
+        {pending ? "Checking NSW…" : "Refresh benchmarks"}
+      </button>
+      <div className="small muted" role="status">
+        {enabled ? message || "Manually check and publish the official NSW data." : "Available to the approved operator account."}
+      </div>
+    </div>
+  );
+}
 
 function rentGroup(benchmark: RentBenchmark) {
   const dwelling = benchmark.dwellingType.toLowerCase();
@@ -17,15 +43,19 @@ export default function MarketBenchmarks({
   if (property && !benchmark) return null;
   const rows = benchmark ? [benchmark] : benchmarks.results;
   const { sale, rent } = rows[0];
-  const checked = benchmarks.checkedAt && new Intl.DateTimeFormat("en-AU", {
-    dateStyle: "medium", timeStyle: "short", timeZone: "Australia/Sydney",
-  }).format(new Date(benchmarks.checkedAt));
 
   return (
     <section className="panel mb-5" aria-label="NSW market benchmarks">
-      <div className="panelhead">
-        <h2>NSW market benchmarks</h2>
-        <span className="small muted">{checked ? `NSW release checked ${checked} Sydney time` : "Bundled NSW release"}</span>
+      <div className="panelhead flex-wrap">
+        <div className="space-y-1">
+          <h2>NSW market benchmarks</h2>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 small muted">
+            <BenchmarkDate label="Last checked" value={benchmarks.checkedAt}/>
+            <BenchmarkDate label="Last refreshed" value={lastBenchmarkRefresh(benchmarks)}/>
+            {benchmarks.checkedAt && <span>Sydney time</span>}
+          </div>
+        </div>
+        {!property && <RefreshControl/>}
       </div>
       <div className="tablewrap">
         <table>

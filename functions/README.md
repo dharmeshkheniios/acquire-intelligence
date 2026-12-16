@@ -68,6 +68,8 @@ A private operator function checks the [NSW Department of Communities and Justic
 
 The website subscribes to that snapshot and the private API reads it on each benchmark request. The last valid release is retained when a download fails or a workbook changes unexpectedly. The verified [bundled release](../app/lib/market-benchmarks.seed.ts) is used when Firestore is unavailable. It has a null check timestamp.
 
+The **Refresh benchmarks** button on Overview is enabled only for the approved, verified Firebase operator sign-in. It submits one request to Firestore. **Last checked** is the last successful source check. **Last refreshed** is when the data displayed in Acquire was last published. Reloading the website and reading the API only retrieves published data.
+
 For a user-requested check and update, an authorized project operator can run this in Google Cloud Shell:
 
 ```bash
@@ -83,7 +85,7 @@ fi
 
 The update function uses its own Cloud Run IAM authorization. Website reloads and sandbox requests read the published snapshot.
 
-`GET /v1/market/benchmarks` marks its data as `government_aggregate` and includes `meta.checkedAt`. The headline `sale` series is for non-strata transactions, and `rent` is for three-bedroom houses. Use the period shown in each series. The `salesByTitle` and `rentsByDwelling` arrays include only groups with a published median. A null count means NSW published the figure without the exact count for a small sample.
+`GET /v1/market/benchmarks` marks its data as `government_aggregate` and includes `meta.checkedAt` and `meta.refreshedAt`. The headline `sale` series is for non-strata transactions, and `rent` is for three-bedroom houses. Use the period shown in each series. The `salesByTitle` and `rentsByDwelling` arrays include only groups with a published median. A null count means NSW published the figure without the exact count for a small sample.
 
 Property details and feasibility include `marketBenchmark` and `matchedRentBenchmark`. A rent match requires the same postcode, dwelling type and bedroom group. A missing match returns null. Market figures are comparison points for the area. To use a published rent median in a calculation, pass it explicitly as `assumptions.weeklyRent`.
 

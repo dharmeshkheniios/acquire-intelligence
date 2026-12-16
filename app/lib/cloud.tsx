@@ -2,9 +2,9 @@
 import React,{createContext,useContext,useEffect,useRef,useState} from "react";
 import {FirebaseError,initializeApp,getApps,getApp} from "firebase/app";
 import {getAuth,GoogleAuthProvider,onAuthStateChanged,signInWithEmailAndPassword,signInWithPopup,createUserWithEmailAndPassword,signOut,User} from "firebase/auth";
-import {getFirestore,doc,getDoc,onSnapshot,setDoc} from "firebase/firestore";
+import {getFirestore,doc,getDoc,onSnapshot,serverTimestamp,setDoc,type Timestamp} from "firebase/firestore";
 import {demoStorageKey,demoWorkspace,type WorkspaceData} from "./demo-workspace";
-import {benchmarkDocument,type BenchmarkSnapshot} from "./market-benchmarks";
+import {benchmarkDocument,benchmarkOperators,benchmarkRefreshRequests,type BenchmarkSnapshot} from "./market-benchmarks";
 import {bundledBenchmarks} from "./market-benchmarks.seed";
 const config={apiKey:process.env.NEXT_PUBLIC_FIREBASE_API_KEY,authDomain:process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,projectId:process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,appId:process.env.NEXT_PUBLIC_FIREBASE_APP_ID};
 const configured=Object.values(config).every(Boolean);
@@ -12,13 +12,14 @@ const app=configured?(getApps().length?getApp():initializeApp(config)):null;
 const auth=app?getAuth(app):null, db=app?getFirestore(app):null;
 type Cloud={
  uid:string|null;
+ verifiedEmail:string|null;
  mode:"local"|"cloud"|"demo";
  error:(s:string)=>void;
  toggleDemo:()=>void;
  resetDemo:()=>void;
  benchmarks:BenchmarkSnapshot;
 };
-const Ctx=createContext<Cloud>({uid:null,mode:"local",error:()=>{},toggleDemo:()=>{},resetDemo:()=>{},benchmarks:bundledBenchmarks});
+const Ctx=createContext<Cloud>({uid:null,verifiedEmail:null,mode:"local",error:()=>{},toggleDemo:()=>{},resetDemo:()=>{},benchmarks:bundledBenchmarks});
 export const useWorkspace=()=>useContext(Ctx);
 export function CloudGate({children}:{children:React.ReactNode}){
  const [user,U]=useState<User|null>(null),[ready,R]=useState(!auth),[email,E]=useState(""),[password,P]=useState(""),[register,Register]=useState(false),[err,Err]=useState("");
@@ -102,11 +103,72 @@ export function CloudGate({children}:{children:React.ReactNode}){
    Err("Demo data could not be reset in this browser.");
   }
  }
- return <Ctx.Provider value={{uid,mode,error:Err,toggleDemo,resetDemo,benchmarks}}>
+ return <Ctx.Provider value={{uid,verifiedEmail:user?.emailVerified?user.email:null,mode,error:Err,toggleDemo,resetDemo,benchmarks}}>
   {err&&<div role="alert" style={{position:"fixed",bottom:12,right:12,zIndex:100,background:"#fff1e8",padding:14,borderRadius:8,maxWidth:400}}>{err}<button className="btn ml-2" onClick={()=>Err("")}>Dismiss</button></div>}
   <React.Fragment key={mode==="demo"?`demo:${uid}:${demoRevision}`:`${mode}:${uid}`}>{children}</React.Fragment>
  </Ctx.Provider>;
 }
+
+type BenchmarkRefreshState = {
+  status: "requested" | "running" | "complete" | "failed";
+  requestedAt: Timestamp | null;
+  updated?: boolean;
+};
+
+export function useBenchmarkRefresh() {
+  const { uid, verifiedEmail } = useWorkspace();
+  const [enabled, setEnabled] = useState(false);
+  const [request, setRequest] = useState<BenchmarkRefreshState | null>(null);
+  const [sending, setSending] = useState(false);
+  const [message, setMessage] = useState("");
+  const [expired, setExpired] = useState(false);
+
+  useEffect(() => {
+    if (!db || !verifiedEmail) return;
+    return onSnapshot(doc(db, benchmarkOperators, verifiedEmail),
+      result => setEnabled(result.data()?.enabled === true), () => setEnabled(false));
+  }, [verifiedEmail]);
+
+  useEffect(() => {
+    if (!db || !uid || !enabled) return;
+    return onSnapshot(doc(db, benchmarkRefreshRequests, uid),
+      result => setRequest((result.data() as BenchmarkRefreshState | undefined) ?? null),
+      () => setMessage("Refresh status is unavailable. Reload the dashboard to check again."));
+  }, [uid, enabled]);
+
+  const active = request?.status === "requested" || request?.status === "running";
+  useEffect(() => {
+    setExpired(false);
+    if (!active || !request?.requestedAt) return;
+    const delay = Math.max(0, request.requestedAt.toMillis() + 180_100 - Date.now());
+    const timer = window.setTimeout(() => setExpired(true), delay);
+    return () => window.clearTimeout(timer);
+  }, [active, request?.requestedAt]);
+
+  const pending = sending || (active && !expired);
+  async function refresh() {
+    if (!db || !uid || !verifiedEmail || !enabled || pending) return;
+    setSending(true);
+    setMessage("");
+    try {
+      await setDoc(doc(db, benchmarkRefreshRequests, uid), {
+        requestId: crypto.randomUUID(), operatorEmail: verifiedEmail, requestedAt: serverTimestamp(), status: "requested",
+      });
+    } catch {
+      setMessage("The update request could not be sent. Try again.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const status = request?.status === "complete"
+    ? request.updated ? "New benchmarks published." : "Checked NSW. The published figures are current."
+    : request?.status === "failed" ? "NSW check failed. The last verified figures are still available."
+    : expired ? "The check took too long. You can try again."
+    : active || sending ? "Checking the official NSW releases…" : "";
+  return { enabled, pending, message: message || status, refresh };
+}
+
 export function CloudBadge(){
  const {mode,toggleDemo}=useWorkspace();
  return <div className="btns">

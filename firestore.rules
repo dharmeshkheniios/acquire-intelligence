@@ -4,6 +4,29 @@ service cloud.firestore {
     match /marketBenchmarks/nsw-dcj {
       allow get: if request.auth != null;
     }
+    function benchmarkOperator(email) {
+      return request.auth != null && request.auth.token.email_verified == true
+        && request.auth.token.email == email
+        && get(/databases/$(database)/documents/benchmarkOperators/$(email)).data.enabled == true;
+    }
+    match /benchmarkOperators/{email} {
+      allow get: if request.auth != null && request.auth.token.email == email;
+    }
+    match /benchmarkRefreshRequests/{uid} {
+      function canSubmit() {
+        let fields = request.resource.data;
+        return request.auth != null && request.auth.uid == uid
+          && fields.keys().hasOnly(['requestId', 'operatorEmail', 'requestedAt', 'status'])
+          && fields.requestId is string && fields.requestId.size() == 36
+          && fields.requestedAt == request.time && fields.status == 'requested'
+          && benchmarkOperator(fields.operatorEmail);
+      }
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow create: if canSubmit();
+      allow update: if canSubmit()
+        && (resource.data.status in ['complete', 'failed']
+          || request.time > resource.data.requestedAt + duration.value(3, 'm'));
+    }
     match /users/{uid}/workspace/{key} {
       function owns() { return request.auth != null && request.auth.uid == uid; }
       function allowedKey() { return key in ['acquire-au-properties-v1','acquire-au-watch-v1','acquire-au-contacts-v1','acquire-au-docs-v1','comparison','evidence','resale-models','rental-models','risks','strategies']; }

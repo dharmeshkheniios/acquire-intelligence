@@ -7,6 +7,8 @@ export const benchmarkSource = {
 } as const;
 
 export const benchmarkDocument = { collection: "marketBenchmarks", id: "nsw-dcj" } as const;
+export const benchmarkOperators = "benchmarkOperators";
+export const benchmarkRefreshRequests = "benchmarkRefreshRequests";
 export const benchmarkAreas = [
   { locality: "Orange", postcode: "2800" },
   { locality: "Bathurst", postcode: "2795" },
@@ -52,8 +54,13 @@ export type MarketBenchmark = {
 
 export type BenchmarkSnapshot = {
   checkedAt: string | null;
+  refreshedAt?: string | null;
   results: readonly MarketBenchmark[];
 };
+
+export function lastBenchmarkRefresh(snapshot: BenchmarkSnapshot) {
+  return snapshot.refreshedAt ?? snapshot.checkedAt;
+}
 
 export function marketBenchmarkFor(snapshot: BenchmarkSnapshot, city: string, state: string) {
   if (state.trim().toUpperCase() !== "NSW") return undefined;

@@ -4,6 +4,7 @@ import { handleSandboxRequest, type SandboxRequest } from "../functions/src/sand
 import { marketBenchmarkFor } from "../app/lib/market-benchmarks.ts";
 
 import { bundledBenchmarks } from "../app/lib/market-benchmarks.seed.ts";
+import { nextBenchmarkPublication } from "../functions/src/benchmark-publication.ts";
 
 const token = "test_only_acquire_sandbox_token_00001";
 const authorization = `Bearer ${token}`;
@@ -55,7 +56,7 @@ test("property details expose pricing assumptions and exclude workspace records"
       id: "DEMO-02", address: "8 Sample Station Walk", suburb: "Bathurst", state: "NSW",
       propertyType: "Townhouse", bedrooms: 2, bathrooms: 2, landAreaSquareMetres: 245, snapshotDate: "2026-12-01",
       marketBenchmark: marketBenchmarkFor(bundledBenchmarks, "Bathurst", "NSW"),
-      matchedRentBenchmark: null, marketBenchmarkCheckedAt: null,
+      matchedRentBenchmark: null, marketBenchmarkCheckedAt: null, marketBenchmarkRefreshedAt: null,
       pricingAssumptions: { purchasePrice: 495000, resalePrice: 580000, weeklyRent: 650, source: "synthetic_fixture" },
     },
     meta: { dataset: "acquire-demo-v1", dataOrigin: "synthetic", currency: "AUD" },
@@ -103,6 +104,23 @@ test("each authorized benchmark request reads the current snapshot and denied re
     assert.equal((response.body as { meta: { checkedAt: string } }).meta.checkedAt, checkedAt);
   }
   assert.equal(reads, 2);
+});
+
+test("an unchanged NSW release advances only the last-checked date", () => {
+  const firstCheck = "2026-10-23T00:00:00.000Z";
+  const nextCheck = "2026-10-23T03:00:00.000Z";
+  const finalCheck = "2026-10-23T06:00:00.000Z";
+  const previous = { ...bundledBenchmarks, checkedAt: firstCheck };
+  const same = nextBenchmarkPublication(previous, { ...bundledBenchmarks, checkedAt: nextCheck });
+  assert.equal(same?.updated, false);
+  assert.equal(same?.snapshot.checkedAt, nextCheck);
+  assert.equal(same?.snapshot.refreshedAt, firstCheck);
+  const changed = structuredClone(bundledBenchmarks.results);
+  changed[0].sale.median += 1000;
+  const publication = nextBenchmarkPublication(same?.snapshot, { results: changed, checkedAt: finalCheck });
+  assert.equal(publication?.updated, true);
+  assert.equal(publication?.snapshot.refreshedAt, finalCheck);
+  assert.equal(nextBenchmarkPublication(publication?.snapshot, { ...bundledBenchmarks, checkedAt: nextCheck }), null);
 });
 
 test("feasibility reuses demo prices, tracks overrides, and computes resale and rental scenarios", async () => {

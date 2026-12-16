@@ -1,11 +1,13 @@
 import { initializeApp } from "firebase-admin/app";
-import { getFirestore } from "firebase-admin/firestore";
+import { getFirestore, type DocumentReference } from "firebase-admin/firestore";
 import { logger } from "firebase-functions";
 import { defineSecret } from "firebase-functions/params";
 import { onRequest } from "firebase-functions/v2/https";
-import { benchmarkDocument, type BenchmarkSnapshot } from "../../app/lib/market-benchmarks.ts";
+import { onDocumentWritten } from "firebase-functions/v2/firestore";
+import { benchmarkDocument, benchmarkOperators, benchmarkRefreshRequests, type BenchmarkSnapshot } from "../../app/lib/market-benchmarks.ts";
 import { bundledBenchmarks } from "../../app/lib/market-benchmarks.seed.ts";
 import { fetchNswBenchmarks } from "./nsw-benchmarks.ts";
+import { nextBenchmarkPublication } from "./benchmark-publication.ts";
 import { handleSandboxRequest } from "./sandbox.ts";
 
 initializeApp();
@@ -56,22 +58,69 @@ export const refreshNswBenchmarksOnRequest = onRequest({
     response.set("Allow", "POST").status(405).json({ error: "Use POST to request a benchmark update." });
     return;
   }
+  response.status(200).json(await publishLatestBenchmarks());
+});
+
+async function publishLatestBenchmarks() {
   const snapshot = await fetchNswBenchmarks();
   const reference = benchmarkRef();
-  const [incoming] = snapshot.results;
-  const updated = await getFirestore().runTransaction(async transaction => {
+  const result = await getFirestore().runTransaction(async transaction => {
     const previous = (await transaction.get(reference)).data() as BenchmarkSnapshot | undefined;
-    const current = previous?.results[0];
-    if (current && (
-      current.sale.referencePeriod > incoming.sale.referencePeriod ||
-      current.rent.referencePeriod > incoming.rent.referencePeriod ||
-      (previous?.checkedAt && previous.checkedAt > snapshot.checkedAt)
-    )) return false;
-    transaction.set(reference, snapshot);
+    const publication = nextBenchmarkPublication(previous, snapshot);
+    if (!publication) return { updated: false, checkedAt: previous?.checkedAt };
+    transaction.set(reference, publication.snapshot);
+    return { updated: publication.updated, checkedAt: publication.snapshot.checkedAt };
+  });
+  logger.info("Manual NSW postcode benchmark check completed", result);
+  return result;
+}
+
+async function finishRefresh(
+  reference: DocumentReference, requestId: string, fields: { status: "complete" | "failed"; updated?: boolean },
+) {
+  await getFirestore().runTransaction(async transaction => {
+    const current = await transaction.get(reference);
+    if (current.get("requestId") === requestId && current.get("status") === "running") {
+      transaction.update(reference, fields);
+    }
+  });
+}
+
+export const processNswBenchmarkRefresh = onDocumentWritten({
+  document: benchmarkRefreshRequests + "/{uid}",
+  region: "australia-southeast1",
+  maxInstances: 1,
+  concurrency: 1,
+  memory: "512MiB",
+  timeoutSeconds: 90,
+  retry: false,
+}, async event => {
+  const requested = event.data?.after;
+  if (!requested?.exists || requested.get("status") !== "requested") return;
+  const requestId = requested.get("requestId");
+  const email = requested.get("operatorEmail");
+  if (typeof requestId !== "string" || typeof email !== "string") return;
+
+  const db = getFirestore();
+  const permission = db.collection(benchmarkOperators).doc(email);
+  const claimed = await db.runTransaction(async transaction => {
+    const current = await transaction.get(requested.ref);
+    if (current.get("requestId") !== requestId || current.get("status") !== "requested") return false;
+    const operator = await transaction.get(permission);
+    if (operator.get("enabled") !== true) {
+      transaction.update(requested.ref, { status: "failed" });
+      return false;
+    }
+    transaction.update(requested.ref, { status: "running" });
     return true;
   });
-  logger.info(updated ? "Published NSW postcode benchmark snapshot" : "Kept a newer NSW postcode benchmark snapshot", {
-    sales: incoming.sale.referencePeriod, rent: incoming.rent.referencePeriod, checkedAt: snapshot.checkedAt,
-  });
-  response.status(200).json({ updated, checkedAt: snapshot.checkedAt });
+  if (!claimed) return;
+
+  try {
+    const { updated } = await publishLatestBenchmarks();
+    await finishRefresh(requested.ref, requestId, { status: "complete", updated });
+  } catch (error) {
+    logger.error("Manual NSW benchmark request failed", { error });
+    await finishRefresh(requested.ref, requestId, { status: "failed" });
+  }
 });
