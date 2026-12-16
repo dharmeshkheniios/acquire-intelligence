@@ -3,6 +3,7 @@ import {test} from "node:test";
 import {development,stressFeasibility,matchSavedAddress} from "../app/lib/research.ts";
 import {handleSandboxRequest} from "../functions/src/sandbox.ts";
 import {initialProperties} from "../app/data.ts";
+import {parseContactCsv} from "../app/lib/contact-import.ts";
 
 test("research routes preserve private authentication, derive action from URL and validate methods",async()=>{
   const token = "a".repeat(40);
@@ -41,4 +42,12 @@ test("development includes contingency, selling costs and per-unit break-even",(
 test("an official search result reopens a saved address",()=>{
   assert.equal(matchSavedAddress(initialProperties[0],{id:"NSW-123",address:"30 Leura Road",suburb:"Orange",
     state:"NSW",postcode:"2800",location:{lng:149,lat:-33},sourceUrl:"https://data.nsw.gov.au/"}),true);
+});
+
+test("contact import handles quoted commas and skips existing emails and invalid property IDs",()=>{
+  const rows = 'name,email,propertyId\r\n"Agent, First",first@example.org,AU-01\r\nSecond,FIRST@EXAMPLE.ORG,AU-01\r\nThird,third@example.org,invalid';
+  const imported = parseContactCsv(rows,initialProperties,[]);
+  assert.equal(imported.entries[0].name,"Agent, First");
+  assert.equal(imported.entries[0].propertyId,"AU-01");
+  assert.equal(imported.issues.length,2);
 });

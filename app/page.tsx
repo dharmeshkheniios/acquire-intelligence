@@ -64,10 +64,11 @@ function Home(){
  function toggle(id:string){setWatch(a=>a.includes(id)?a.filter(x=>x!==id):[...a,id]);notify(watch.includes(id)?"Removed from watchlist":"Saved to watchlist")}
  const [researchId,setResearchId]=useState<string|null>(null);
  function openResearch(record:AddressRecord){
+   if(!propertiesReady){notify("Your properties are still loading. Try again in a moment.");return}
    const existing=properties.find(x=>matchSavedAddress(x,record));
    if(existing){open(existing);return}
    const original=initialProperties.find(x=>x.id===record.id);
-   if(original && propertiesReady){
+   if(original){
      setProperties(list=>list.some(x=>x.id===original.id)?list:[original,...list]);S(original.id);go("Property");return;
    }
    setResearchId(record.id);

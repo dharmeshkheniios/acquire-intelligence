@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowUpRight, Search } from "lucide-react";
 import { money, type Property } from "./data";
 import { researchRequest } from "./lib/cloud";
+import {downloadReport,researchReportHtml} from "./lib/report";
 import type { AddressRecord, PlanningResult, PropertyResearch } from "./lib/research";
 
 const planningPortal = "https://www.planningportal.nsw.gov.au/spatialviewer/";
@@ -97,6 +98,7 @@ export function ResearchRecord({ id, save, autoLoad = false }: {
         {record ? "Load evidence again" : "Load property evidence"}
       </button>
       <button type="button" className="btn" disabled={!!busy} onClick={()=>void load(true)}>Check planning layers</button>
+      {record&&<button type="button" className="btn" onClick={()=>downloadReport(record.address,researchReportHtml(record,planning))}>Download research report</button>}
       {save && record && <button type="button" className="btn primary" onClick={()=>save(record.address)}>Open in workspace</button>}
     </div>
     <p role="status" className="note">{busy || message}</p>
