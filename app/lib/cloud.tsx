@@ -3,12 +3,14 @@ import React,{createContext,useContext,useEffect,useRef,useState} from "react";
 import {parseSnapshot} from "./interest";
 import {FirebaseError,initializeApp,getApps,getApp} from "firebase/app";
 import {getAuth,GoogleAuthProvider,onAuthStateChanged,signInWithEmailAndPassword,signInWithPopup,createUserWithEmailAndPassword,signOut,User} from "firebase/auth";
-import {getFirestore,doc,getDoc,onSnapshot,serverTimestamp,setDoc,type Timestamp} from "firebase/firestore";
+import {getFirestore,collection,doc,getDoc,onSnapshot,serverTimestamp,setDoc,type Timestamp} from "firebase/firestore";
 import {getFunctions,httpsCallable} from "firebase/functions";
 import type {AssessmentResult} from "./property-assessment";
 import {demoStorageKey,demoWorkspace,type WorkspaceData} from "./demo-workspace";
 import {benchmarkDocument,benchmarkOperators,benchmarkRefreshRequests,type BenchmarkSnapshot} from "./market-benchmarks";
 import {bundledBenchmarks} from "./market-benchmarks.seed";
+import type {Team} from "./teams";
+import {useTeamStore} from "./team-store";
 const config={apiKey:process.env.NEXT_PUBLIC_FIREBASE_API_KEY,authDomain:process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,projectId:process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,appId:process.env.NEXT_PUBLIC_FIREBASE_APP_ID};
 const configured=Object.values(config).every(Boolean);
 const app=configured?(getApps().length?getApp():initializeApp(config)):null;
@@ -21,9 +23,16 @@ type Cloud={
  toggleDemo:()=>void;
  resetDemo:()=>void;
  benchmarks:BenchmarkSnapshot;
+ team:Team|null;
+ teams:Team[];
+ selectTeam:(id:string|null)=>void;
 };
-const Ctx=createContext<Cloud>({uid:null,verifiedEmail:null,mode:"local",error:()=>{},toggleDemo:()=>{},resetDemo:()=>{},benchmarks:bundledBenchmarks});
+const Ctx=createContext<Cloud>({uid:null,verifiedEmail:null,mode:"local",error:()=>{},toggleDemo:()=>{},resetDemo:()=>{},benchmarks:bundledBenchmarks,team:null,teams:[],selectTeam:()=>{}});
 export const useWorkspace=()=>useContext(Ctx);
+export async function teamRequest<T>(input:Record<string,unknown>):Promise<T> {
+ if(!app||!auth?.currentUser)throw new Error("Sign in to manage a team.");
+ return (await httpsCallable<Record<string,unknown>,T>(getFunctions(app,"australia-southeast1"),"teamWorkspace")(input)).data;
+}
 export async function researchRequest<T>(input: Record<string, unknown>): Promise<T> {
  if (!app || !auth?.currentUser) throw new Error("Sign in to use property intelligence.");
  const call = httpsCallable<Record<string, unknown>, T>(getFunctions(app,"australia-southeast1"), "propertyIntelligence", {timeout:30000});
@@ -49,8 +58,18 @@ export function CloudGate({children}:{children:React.ReactNode}){
  const [demo,setDemo]=useState(false);
  const [demoRevision,setDemoRevision]=useState(0);
  const [benchmarks,setBenchmarks]=useState(bundledBenchmarks);
+ const [teams,setTeams]=useState<Team[]>([]);
+ const [teamId,setTeam]=useState<string|null>(null);
  const uid=user?.uid??null;
- useEffect(()=>auth?onAuthStateChanged(auth,u=>{U(u);if(!u)setDemo(false);R(true)}):undefined,[]);
+ useEffect(()=>auth?onAuthStateChanged(auth,u=>{U(u);if(!u){setDemo(false);setTeam(null);setTeams([])}R(true)}):undefined,[]);
+ useEffect(()=>{
+  if(!db||!uid||!user?.emailVerified)return;
+  return onSnapshot(collection(db,"users",uid,"teamMemberships"),{includeMetadataChanges:true},snapshot=>{
+    if(snapshot.metadata.fromCache)return;
+    const list=snapshot.docs.map(d=>d.data() as Team);
+    setTeams(list);
+  },()=>{setTeams([]);setTeam(null)});
+ },[uid,user?.emailVerified]);
  useEffect(()=>{
   if(!db||!uid)return;
   return onSnapshot(doc(db,benchmarkDocument.collection,benchmarkDocument.id),snapshot=>{
@@ -108,6 +127,7 @@ export function CloudGate({children}:{children:React.ReactNode}){
   </div>;
  }
  const mode=demo?"demo":auth?"cloud":"local";
+ const team=mode==="cloud"?teams.find(t=>t.id===teamId)??null:null;
  function toggleDemo(){
   Err("");
   setDemo(previous=>!previous);
@@ -125,9 +145,9 @@ export function CloudGate({children}:{children:React.ReactNode}){
    Err("Demo data could not be reset in this browser.");
   }
  }
- return <Ctx.Provider value={{uid,verifiedEmail:user?.emailVerified?user.email:null,mode,error:Err,toggleDemo,resetDemo,benchmarks}}>
+ return <Ctx.Provider value={{uid,verifiedEmail:user?.emailVerified?user.email:null,mode,error:Err,toggleDemo,resetDemo,benchmarks,team,teams,selectTeam:setTeam}}>
   {err&&<div role="alert" style={{position:"fixed",bottom:12,right:12,zIndex:100,background:"#fff1e8",padding:14,borderRadius:8,maxWidth:400}}>{err}<button className="btn ml-2" onClick={()=>Err("")}>Dismiss</button></div>}
-  <React.Fragment key={mode==="demo"?`demo:${uid}:${demoRevision}`:`${mode}:${uid}`}>{children}</React.Fragment>
+  <React.Fragment key={mode==="demo"?`demo:${uid}:${demoRevision}`:`${mode}:${uid}:${team?.id??"personal"}`}>{children}</React.Fragment>
  </Ctx.Provider>;
 }
 
@@ -192,20 +212,21 @@ export function useBenchmarkRefresh() {
 }
 
 export function CloudBadge(){
- const {mode,toggleDemo}=useWorkspace();
+ const {mode,toggleDemo,team}=useWorkspace();
  return <div className="btns">
-  <span className="cloudstatus">{mode==="demo"?"Demo workspace":mode==="cloud"?"Firebase workspace":"Local development · not cloud synced"}</span>
+  <span className="cloudstatus">{team?team.name+" · "+team.role:mode==="demo"?"Demo workspace":mode==="cloud"?"Personal workspace":"Local development · not cloud synced"}</span>
   {mode==="demo"&&<button className="btn" onClick={toggleDemo}>Exit demo</button>}
   {mode==="cloud"&&<button className="btn" onClick={()=>auth&&signOut(auth)}>Sign out</button>}
  </div>;
 }
 export function useStored<K extends keyof WorkspaceData>(key:K,initial:WorkspaceData[K]):[WorkspaceData[K],React.Dispatch<React.SetStateAction<WorkspaceData[K]>>,boolean]{
- const {uid,mode,error}=useWorkspace();
+ const {uid,mode,error,team}=useWorkspace();
+ const [shared,saveShared,sharedReady]=useTeamStore(db,team,key,initial,error);
  const initialRef=useRef(mode==="demo"?demoWorkspace[key]:initial);
  const storageKey=mode==="demo"?demoStorageKey(uid,key):"acquire-project-"+key;
  const [v,V]=useState(initialRef.current),[ready,R]=useState(false);const dirty=useRef(false);const errRef=useRef(error);errRef.current=error;
- useEffect(()=>{let cancelled=false;R(false);dirty.current=false;V(initialRef.current);if(mode==="cloud"&&uid&&db){getDoc(doc(db,"users",uid,"workspace",key)).then(s=>{if(!cancelled){if(s.exists())V(s.data().value as WorkspaceData[K]);R(true)}}).catch(()=>{if(!cancelled){errRef.current("Cloud read failed. Workspace data was not loaded; changes will not be saved.");R(false)}})}else{try{const s=localStorage.getItem(storageKey);if(s)V(JSON.parse(s))}catch{}R(true)}return()=>{cancelled=true}},[key,uid,mode,storageKey]);
+ useEffect(()=>{if(team)return;let cancelled=false;R(false);dirty.current=false;V(initialRef.current);if(mode==="cloud"&&uid&&db){getDoc(doc(db,"users",uid,"workspace",key)).then(s=>{if(!cancelled){if(s.exists())V(s.data().value as WorkspaceData[K]);R(true)}}).catch(()=>{if(!cancelled){errRef.current("Cloud read failed. Workspace data was not loaded; changes will not be saved.");R(false)}})}else{try{const s=localStorage.getItem(storageKey);if(s)V(JSON.parse(s))}catch{}R(true)}return()=>{cancelled=true}},[key,uid,mode,storageKey,team]);
  const set:React.Dispatch<React.SetStateAction<WorkspaceData[K]>>=(value)=>{if(!ready){errRef.current("Workspace is loading. Please retry in a moment.");return}dirty.current=true;V(value)};
  useEffect(()=>{if(!ready||!dirty.current)return;dirty.current=false;if(mode==="cloud"&&uid&&db){setDoc(doc(db,"users",uid,"workspace",key),{value:v,updatedAt:Date.now()}).catch(()=>errRef.current("Cloud save failed. Changes remain in this session; please retry."))}else try{localStorage.setItem(storageKey,JSON.stringify(v))}catch{errRef.current("Local storage save failed.")}},[v,ready,mode,uid,key,storageKey]);
- return [v,set,ready];
+ return team?[shared,saveShared,sharedReady]:[v,set,ready];
 }

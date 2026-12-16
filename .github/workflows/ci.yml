@@ -48,3 +48,10 @@ jobs:
           cache-dependency-path: functions/package-lock.json
       - run: npm ci --prefix functions
       - run: npm run build --prefix functions
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Test team roles and webhooks with Firebase emulators
+        run: npx --yes firebase-tools@15.18.0 emulators:exec --only auth,firestore --project demo-acquire-teams "node scripts/test-team-emulator.mjs"

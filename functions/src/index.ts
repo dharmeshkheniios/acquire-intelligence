@@ -4,6 +4,7 @@ import { logger } from "firebase-functions";
 import { defineSecret } from "firebase-functions/params";
 import { HttpsError, onCall, onRequest } from "firebase-functions/v2/https";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 import { benchmarkDocument, benchmarkOperators, benchmarkRefreshRequests, type BenchmarkSnapshot } from "../../app/lib/market-benchmarks.ts";
 import { bundledBenchmarks } from "../../app/lib/market-benchmarks.seed.ts";
 import { fetchNswBenchmarks } from "./nsw-benchmarks.ts";
@@ -12,10 +13,50 @@ import { handleSandboxRequest } from "./sandbox.ts";
 import { initialProperties, type Property } from "../../app/data.ts";
 import { assessResearchProperty } from "./property-assessment.ts";
 import { executeIntelligence, IntelligenceError } from "./intelligence-api.ts";
+import { normalizeEmail } from "../../app/lib/teams.ts";
+import { manageTeam } from "./team.ts";
+import { deliverBatch, enqueueWorkspaceEvent, receiveProbe } from "./webhooks.ts";
 
 initializeApp();
 const sandboxToken = defineSecret("ACQUIRE_SANDBOX_TOKEN");
 const benchmarkRef = () => getFirestore().collection(benchmarkDocument.collection).doc(benchmarkDocument.id);
+
+export const teamWorkspace = onCall({
+  region:"australia-southeast1", maxInstances:3, timeoutSeconds:35,
+}, async request=>{
+  const email=normalizeEmail(request.auth?.token.email);
+  if (!request.auth || !email || request.auth.token.email_verified!==true) {
+    throw new HttpsError("unauthenticated","Use a verified Firebase email to access teams.");
+  }
+  if (!request.data || typeof request.data!=="object" || Array.isArray(request.data)) {
+    throw new HttpsError("invalid-argument","Choose a team operation.");
+  }
+  return manageTeam(request.auth.uid,email,request.data);
+});
+
+export const queueTeamWorkspaceWebhook = onDocumentWritten({
+  document:"teams/{teamId}/workspace/{module}", region:"australia-southeast1", retry:true, maxInstances:3,
+}, async event=>{
+  const version=event.data?.after.get("version");
+  if (!Number.isInteger(version)) return;
+  await enqueueWorkspaceEvent(event.params.teamId,event.params.module,event.id,event.time,version);
+});
+
+export const deliverTeamWebhooks = onSchedule({
+  schedule:"every 1 minutes", region:"australia-southeast1", timeZone:"Australia/Sydney",
+  maxInstances:1, timeoutSeconds:55,
+}, async ()=>deliverBatch());
+
+export const webhookProbe = onRequest({
+  region:"australia-southeast1", maxInstances:1, timeoutSeconds:10,
+}, async (request,response)=>{
+  if (request.method!=="POST" || !request.rawBody || request.rawBody.length>900) {
+    response.status(400).end(); return;
+  }
+  const status=await receiveProbe(request.path.replace(/^\//,""),request.get("X-Acquire-Event-Id")??"",
+    Number(request.get("X-Acquire-Timestamp")),request.get("X-Acquire-Signature"),request.rawBody.toString("utf8"));
+  response.set("Cache-Control","no-store").status(status).end();
+});
 
 async function readBenchmarks(): Promise<BenchmarkSnapshot> {
   if (process.env.FUNCTIONS_EMULATOR === "true" && !process.env.FIRESTORE_EMULATOR_HOST) {

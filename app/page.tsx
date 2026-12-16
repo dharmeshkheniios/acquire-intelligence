@@ -8,6 +8,8 @@ import React,{useEffect,useMemo,useState} from "react";
 import dynamic from "next/dynamic";
 import {agenda,today} from "./lib/activities";
 import FollowUps from "./follow-ups";
+import TeamSettings from "./team-settings";
+import {canEdit} from "./lib/teams";
 const InterestMap=dynamic(()=>import("./interest-map"),{loading:()=> <div role="status">Opening interest map…</div>});
 import {MapPinned,CalendarCheck,LayoutDashboard,Search,Bookmark,Calculator,BriefcaseBusiness,Users,FolderOpen,ChartNoAxesCombined,House,TrendingUp,Wallet,Target,Plus,ChevronRight,Menu,X,ArrowDownToLine,SlidersHorizontal,CheckCircle2,Clock,FileText,Building2,Layers3,Settings,Landmark,Calendar,Trash2,Edit3,Info,Check,ChevronDown} from "lucide-react";
 import {initialProperties,initialContacts,initialDocs,stages,calc,money,short,Property,Contact,Doc,Stage} from "./data";
@@ -15,7 +17,7 @@ import Intelligence from "./intelligence";
 import MarketBenchmarks from "./market-benchmarks";
 import PropertyAssessment from "./property-assessment";
 import {CloudGate,CloudBadge,useStored,useWorkspace} from "./lib/cloud";
-type Page="Interest map"|"Follow-ups"|"Intelligence"|"Overview"|"Discover"|"Watchlist"|"Analysis"|"Acquisitions"|"Contacts"|"Documents"|"Performance"|"Property";
+type Page="Teams"|"Interest map"|"Follow-ups"|"Intelligence"|"Overview"|"Discover"|"Watchlist"|"Analysis"|"Acquisitions"|"Contacts"|"Documents"|"Performance"|"Property";
 const nav=[{name:"Overview",icon:LayoutDashboard},{name:"Discover",icon:Search},{name:"Interest map",icon:MapPinned},{name:"Intelligence",icon:SlidersHorizontal},{name:"Watchlist",icon:Bookmark},{name:"Analysis",icon:Calculator},{name:"Acquisitions",icon:BriefcaseBusiness},{name:"Follow-ups",icon:CalendarCheck},{name:"Contacts",icon:Users},{name:"Documents",icon:FolderOpen},{name:"Performance",icon:ChartNoAxesCombined}] as const;
 const blank:Omit<Property,"id">={address:"",city:"",state:"NSW",type:"Single family",beds:3,baths:2,sqft:1500,price:0,arv:0,repairs:0,other:0,signal:"Manually added",confidence:"Medium",stage:"Researching",owner:"",notes:"",date:"2026-12-15"};
 function Pill({text}:{text:string}){return <span className={"pill "+text.replaceAll(" ","-")}>{text}</span>}
@@ -24,7 +26,8 @@ function Header({title,sub,children}:{title:string;sub:string;children?:React.Re
 function SaveFile(d:Doc){const url=d.content.startsWith("data:")?d.content:URL.createObjectURL(new Blob([d.content],{type:d.mime}));const a=document.createElement("a");a.href=url;a.download=d.name;a.click();if(!d.content.startsWith("data:"))URL.revokeObjectURL(url)}
 export default function Root(){return <CloudGate><Home/></CloudGate>}
 function Home(){
- const {mode,toggleDemo,resetDemo}=useWorkspace();
+ const {mode,toggleDemo,resetDemo,team}=useWorkspace();
+ const editable=!team||canEdit(team.role);
  const isDemo=mode==="demo";
  const [properties,setProperties,propertiesReady]=useStored("acquire-au-properties-v1",initialProperties);
  const [activities,setActivities,activitiesReady]=useStored("activities",[]);
@@ -50,23 +53,25 @@ function Home(){
    function deepLink(){
      if(!isDemo&&location.hash==="#interest-map")setPage("Interest map");
      if(location.hash==="#follow-ups")setPage("Follow-ups");
+     if(mode==="cloud"&&location.hash==="#teams")setPage("Teams");
    }
    deepLink();
    window.addEventListener("hashchange",deepLink);
    return ()=>window.removeEventListener("hashchange",deepLink);
- },[isDemo]);
+ },[isDemo,mode]);
  function go(n:Page){
-   const hash=n==="Interest map"?"#interest-map":n==="Follow-ups"?"#follow-ups":"";
-   if(hash||["#interest-map","#follow-ups"].includes(location.hash))history.replaceState(null,"",location.pathname+location.search+hash);
+   const hash=n==="Interest map"?"#interest-map":n==="Follow-ups"?"#follow-ups":n==="Teams"?"#teams":"";
+   if(hash||["#interest-map","#follow-ups","#teams"].includes(location.hash))history.replaceState(null,"",location.pathname+location.search+hash);
    setPage(n);M(false);Q("");SF("All stages");Market("All markets");Kind("All types");MR("Any ROI");window.scrollTo(0,0)}
  function open(x:Property){S(x.id);go("Property")}
  function update(id:string,patch:Partial<Property>){setProperties(a=>a.map(x=>x.id===id?{...x,...patch}:x))}
- function toggle(id:string){setWatch(a=>a.includes(id)?a.filter(x=>x!==id):[...a,id]);notify(watch.includes(id)?"Removed from watchlist":"Saved to watchlist")}
+ function toggle(id:string){if(!editable){notify("This workspace is read-only for your role.");return}setWatch(a=>a.includes(id)?a.filter(x=>x!==id):[...a,id]);notify(watch.includes(id)?"Removed from watchlist":"Saved to watchlist")}
  const [researchId,setResearchId]=useState<string|null>(null);
  function openResearch(record:AddressRecord){
    if(!propertiesReady){notify("Your properties are still loading. Try again in a moment.");return}
    const existing=properties.find(x=>matchSavedAddress(x,record));
    if(existing){open(existing);return}
+   if(!editable){notify("Only editors can add properties to this workspace.");return}
    const original=initialProperties.find(x=>x.id===record.id);
    if(original){
      setProperties(list=>list.some(x=>x.id===original.id)?list:[original,...list]);S(original.id);go("Property");return;
@@ -76,20 +81,22 @@ function Home(){
      signal:"NSW-verified address · entered assumptions",confidence:"Low",date:new Date().toISOString().slice(0,10)});
    Modal("property");
  }
- function newProperty(){setResearchId(null);DF({...blank,date:new Date().toISOString().slice(0,10)});Modal("property")}
+ function newProperty(){if(!editable){notify("Only editors can add properties to this workspace.");return}setResearchId(null);DF({...blank,date:new Date().toISOString().slice(0,10)});Modal("property")}
  const filtered=properties.filter(x=>(page!=="Watchlist"||watch.includes(x.id))&&(market==="All markets"||x.state===market)&&(kind==="All types"||x.type===kind)&&(stageFilter==="All stages"||x.stage===stageFilter)&&(minRoi==="Any ROI"||calc(x).roi>=Number(minRoi))&&[x.address,x.city,x.state,x.owner,x.signal].join(" ").toLowerCase().includes(query.toLowerCase())).sort((a,b)=>sort==="Profit"?calc(b).profit-calc(a).profit:sort==="ROI"?calc(b).roi-calc(a).roi:sort==="Price"?a.price-b.price:b.date.localeCompare(a.date));
  function Table({rows}:{rows:Property[]}){return <div className="tablewrap"><table><thead><tr><th>Property</th><th>Purchase price</th><th>Est. profit</th><th>ROI</th><th>Confidence</th><th>Stage</th><th aria-label="Actions"/></tr></thead><tbody>{rows.map(x=>{const c=calc(x);return <tr key={x.id}><td><button className="propertylink" onClick={()=>open(x)}><span className="propertysymbol"><House size={18}/></span><span><b>{x.address}</b><br/><span className="muted small">{x.city}, {x.state} · {x.beds} bd · {x.sqft.toLocaleString()} m² land</span></span></button></td><td>{money(x.price)}</td><td className={c.profit>=0?"positive":"negative"}>{money(c.profit)}</td><td>{c.roi.toFixed(1)}%</td><td><Pill text={x.confidence}/></td><td><Pill text={x.stage}/></td><td><div className="btns"><button className="iconbtn" aria-label={watch.includes(x.id)?"Remove from watchlist":"Add to watchlist"} title="Toggle watchlist" onClick={()=>toggle(x.id)}><Bookmark size={15} fill={watch.includes(x.id)?"#17674f":"none"} color={watch.includes(x.id)?"#17674f":"currentColor"}/></button><button className="iconbtn" title="View property" aria-label="View property" onClick={()=>open(x)}><ChevronRight size={18}/></button></div></td></tr>})}</tbody></table>{!rows.length&&<div className="empty">No properties match. Change filters or add an opportunity.</div>}</div>}
  const detailCalc=p?calc(p):null;
  const mapButton=!isDemo&&<button className="btn" onClick={()=>go("Interest map")}><MapPinned size={16}/> Interest map</button>;
  const followButton=<button className="btn" onClick={()=>go("Follow-ups")}><CalendarCheck size={16}/> Follow-ups{due>0?" ("+due+" due)":""}</button>;
- return <div className="app"><aside className={"sidebar "+(mobile?"open":"")}><div className="brand"><span className="brandmark"><Layers3 size={22} strokeWidth={2.6}/></span>acquire<span style={{color:"#d5ee85"}}>.</span></div><div className="workspace"><span className="avatar"><Building2 size={17}/></span><div><strong>Investment workspace</strong><small>Australian research workspace</small></div></div><p className="navtitle">Workspace</p><nav className="nav">{nav.filter(n=>!isDemo||n.name!=="Interest map").map(({name,icon:Icon})=><button className={page===name||(page==="Property"&&name==="Discover")?"active":""} key={name} onClick={()=>go(name)}><Icon size={18}/>{name}{name==="Follow-ups"&&due>0&&<span className="count">{due}</span>}{name==="Watchlist"&&<span className="count">{watch.length}</span>}</button>)}</nav><div className="sidefoot"><div className="flex items-center gap-2"><Info size={16}/> <strong>{isDemo?"Fictional test data":"Australian market research"}</strong></div><p>{isDemo?"Demo edits are saved in this browser.":"Manually researched listing snapshots. No live property feed. Verify assumptions and sources."}</p><button onClick={()=>Modal("reset")}><Settings size={16}/> {isDemo?"Reset demo data":"Reset research portfolio"}</button></div></aside>
+ return <div className="app"><aside className={"sidebar "+(mobile?"open":"")}><div className="brand"><span className="brandmark"><Layers3 size={22} strokeWidth={2.6}/></span>acquire<span style={{color:"#d5ee85"}}>.</span></div><div className="workspace"><span className="avatar"><Building2 size={17}/></span><div><strong>Investment workspace</strong><small>Australian research workspace</small></div></div><p className="navtitle">Workspace</p><nav className="nav">{nav.filter(n=>!isDemo||n.name!=="Interest map").map(({name,icon:Icon})=><button className={page===name||(page==="Property"&&name==="Discover")?"active":""} key={name} onClick={()=>go(name)}><Icon size={18}/>{name}{name==="Follow-ups"&&due>0&&<span className="count">{due}</span>}{name==="Watchlist"&&<span className="count">{watch.length}</span>}</button>)}{mode==="cloud"&&<button className={page==="Teams"?"active":""} onClick={()=>go("Teams")}><Users size={18}/>Teams & integrations</button>}</nav><div className="sidefoot"><div className="flex items-center gap-2"><Info size={16}/> <strong>{isDemo?"Fictional test data":"Australian market research"}</strong></div><p>{isDemo?"Demo edits are saved in this browser.":"Manually researched listing snapshots. No live property feed. Verify assumptions and sources."}</p>{!team&&<button onClick={()=>Modal("reset")}><Settings size={16}/> {isDemo?"Reset demo data":"Reset research portfolio"}</button>}</div></aside>
  <main className="main"><header className="topbar"><div className="breadcrumbs"><button className="iconbtn mobilemenu" aria-label="Toggle navigation" onClick={()=>M(!mobile)}><Menu size={19}/></button><span>Workspace</span><ChevronRight size={16}/><b>{page==="Property"?"Property detail":page}</b></div><div className="topright"><CloudBadge/>{!isDemo&&<span className="demo">Research snapshot</span>}<button className="iconbtn" title="Find properties" aria-label="Find properties" onClick={()=>go("Discover")}><Search size={17}/></button><div className="avatar" title="Acquire workspace">GI</div></div></header>
  <section className="content">
+ {team&&page!=="Teams"&&<p className="callout mb-4"><b>{team.name}</b> · {team.role}{editable?"":" · Read-only access"}</p>}
+ {page==="Teams"&&mode==="cloud"&&<TeamSettings/>}
  {isDemo&&<div className="callout mb-4" role="status">Demo workspace · Property records are fictional. NSW market benchmarks are published postcode data. Edits are saved in this browser.</div>}
  {page==="Interest map"&&!isDemo&&p&&<InterestMap property={p} properties={properties} select={S} watch={watch.includes(p.id)} toggle={()=>toggle(p.id)} open={()=>open(p)} plan={()=>go("Follow-ups")}/>}
  {page==="Follow-ups"&&p&&(activitiesReady&&propertiesReady?<FollowUps properties={properties} contacts={contacts} p={p} items={activities} save={setActivities} select={S} open={open}/>:<p role="status">Loading your actions…</p>)}
  {page==="Discover"&&mode==="cloud"&&<AddressResearch save={openResearch}/>}
- {page==="Contacts"&&contactsReady&&<ContactImport contacts={contacts} properties={properties} save={importContacts}/>}
+ {page==="Contacts"&&contactsReady&&editable&&<ContactImport contacts={contacts} properties={properties} save={importContacts}/>}
  {page==="Intelligence"&&<Intelligence properties={properties} selected={selected} onSelect={S} openProperty={open}/>}
  {page==="Overview"&&<><Header title="Investment overview" sub="Monitor your opportunities and take the next step toward your next acquisition.">{!isDemo&&<button className="btn" onClick={toggleDemo}>Open demo workspace</button>}{mapButton}<button className="btn" onClick={()=>go("Intelligence")}><SlidersHorizontal size={16}/> Investment intelligence</button><button className="btn" onClick={()=>go("Performance")}><ChartNoAxesCombined size={16}/> View performance</button><button className="btn primary" onClick={newProperty}><Plus size={17}/> Add opportunity</button></Header>
  <div className="stats"><Stat label="Active opportunities" value={String(active.length)} sub={ranked.filter(x=>x.stage==="Qualified").length+" qualified for review"} icon={Target}/><Stat label="Projected net profit" value={short(projected)} sub="Before verification · active pipeline" icon={TrendingUp}/><Stat label="Capital required" value={short(capital)} sub="Estimated total acquisition costs" icon={Wallet}/><Stat label="Realized profit" value={short(realized)} sub={closed.length+" recorded closed transactions"} icon={Landmark}/></div>

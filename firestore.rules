@@ -30,12 +30,35 @@ service cloud.firestore {
         && (resource.data.status in ['complete', 'failed']
           || request.time > resource.data.requestedAt + duration.value(3, 'm'));
     }
+    function workspaceKey(key) { return key in ['acquire-au-properties-v1','acquire-au-watch-v1','acquire-au-contacts-v1','acquire-au-docs-v1','comparison','evidence','resale-models','rental-models','risks','strategies','activities']; }
+    function verifiedMember(teamId) {
+      return request.auth != null && request.auth.token.email_verified == true &&
+        exists(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid));
+    }
+    function teamEditor(teamId) {
+      return verifiedMember(teamId) &&
+        get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.role in ['owner','admin','editor'];
+    }
+    match /users/{uid}/teamMemberships/{teamId} {
+      allow read: if request.auth != null && request.auth.uid == uid && request.auth.token.email_verified == true;
+    }
+    match /teams/{teamId}/workspace/{key} {
+      function validTeamWorkspace() {
+        let fields = request.resource.data;
+        return workspaceKey(key) && teamEditor(teamId) &&
+          fields.keys().hasAll(['value','updatedAt','version']) &&
+          fields.keys().hasOnly(['value','updatedAt','version']) &&
+          fields.updatedAt == request.time && fields.version is int;
+      }
+      allow get: if workspaceKey(key) && verifiedMember(teamId);
+      allow create: if validTeamWorkspace() && request.resource.data.version == 1;
+      allow update: if validTeamWorkspace() && request.resource.data.version == resource.data.version + 1;
+    }
     match /users/{uid}/workspace/{key} {
       function owns() { return request.auth != null && request.auth.uid == uid; }
-      function allowedKey() { return key in ['acquire-au-properties-v1','acquire-au-watch-v1','acquire-au-contacts-v1','acquire-au-docs-v1','comparison','evidence','resale-models','rental-models','risks','strategies','activities']; }
-      allow read: if owns() && allowedKey();
-      allow create, update: if owns() && allowedKey() && request.resource.data.keys().hasOnly(['value','updatedAt']) && request.resource.data.updatedAt is int;
-      allow delete: if owns() && allowedKey();
+      allow read: if owns() && workspaceKey(key);
+      allow create, update: if owns() && workspaceKey(key) && request.resource.data.keys().hasOnly(['value','updatedAt']) && request.resource.data.updatedAt is int;
+      allow delete: if owns() && workspaceKey(key);
     }
     match /{document=**} { allow read, write: if false; }
   }
