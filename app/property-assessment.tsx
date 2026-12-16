@@ -41,12 +41,13 @@ export default function PropertyAssessment({ property }: { property: Property })
         </button>
       </div>
       <div className="panelbody stack">
-        <p className="muted m-0">Gemini reviews Acquire’s published listing evidence and NSW market data. Your workspace edits stay separate.</p>
+        <p className="muted m-0">Gemini reviews Acquire’s matched sales, listing evidence and NSW market data.</p>
         {!verifiedEmail && <p className="note m-0">Sign in with Google or a verified Firebase account to assess this property.</p>}
         <div role="status">{busy ? "Reviewing property evidence…" : message}</div>
         {review && <div className="stack">
           <div className="callout">
             <strong>{review.evidenceConfidence}</strong> · {review.comparableSales} reviewed comparable sales
+            {review.localPriceIndication && <p className="mt-2 mb-0"><b>{money(review.localPriceIndication.low)} to {money(review.localPriceIndication.high)}</b> · indicative as-is screening range</p>}
           </div>
           <p className="m-0">{review.summary}</p>
           <div><h3>Pricing evidence</h3><p className="m-0">{review.pricing}</p></div>

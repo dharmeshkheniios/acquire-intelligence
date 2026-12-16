@@ -24,6 +24,11 @@ type Cloud={
 };
 const Ctx=createContext<Cloud>({uid:null,verifiedEmail:null,mode:"local",error:()=>{},toggleDemo:()=>{},resetDemo:()=>{},benchmarks:bundledBenchmarks});
 export const useWorkspace=()=>useContext(Ctx);
+export async function researchRequest<T>(input: Record<string, unknown>): Promise<T> {
+ if (!app || !auth?.currentUser) throw new Error("Sign in to use property intelligence.");
+ const call = httpsCallable<Record<string, unknown>, T>(getFunctions(app,"australia-southeast1"), "propertyIntelligence", {timeout:30000});
+ return (await call(input)).data;
+}
 export async function evaluateResearchProperty(propertyId: string): Promise<AssessmentResult> {
  if (!app || !auth?.currentUser) throw new Error("Sign in to use Gemini assessments.");
  const evaluate = httpsCallable<{propertyId:string},AssessmentResult>(

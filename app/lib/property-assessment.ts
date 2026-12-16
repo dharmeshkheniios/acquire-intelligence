@@ -1,3 +1,5 @@
+import type { PropertyResearch } from "./research";
+
 export type AssessmentSource = {
   id: string;
   label: string;
@@ -12,6 +14,7 @@ export type PropertyAssessment = {
   assessedAt: string;
   evidenceConfidence: string;
   comparableSales: number;
+  localPriceIndication?: PropertyResearch["value"];
   summary: string;
   pricing: string;
   dueDiligence: string[];

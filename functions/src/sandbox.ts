@@ -34,6 +34,7 @@ const money = [0, 1_000_000_000] as const;
 type FieldRule = readonly [number, number] | readonly [string, ...string[]];
 type ReadBenchmarks = () => Promise<BenchmarkSnapshot>;
 type AssessProperty = (property: Property) => Promise<AssessmentResult>;
+type ExecuteIntelligence = (input: Record<string, unknown>) => Promise<object>;
 
 const resaleRules = {
   price: money, sale: money, repairs: money, fixedCosts: money,
@@ -275,6 +276,7 @@ export async function handleSandboxRequest(
   token: string | undefined,
   readBenchmarks: ReadBenchmarks = async () => bundledBenchmarks,
   assessProperty?: AssessProperty,
+  intelligence?: ExecuteIntelligence,
 ) {
   if (!token || !tokenPattern.test(token)) {
     return failure(503, "sandbox_unavailable", "Sandbox authentication has not been configured.");
@@ -287,6 +289,35 @@ export async function handleSandboxRequest(
   try {
     const url = new URL(request.path, "https://sandbox.invalid");
     const path = url.pathname.replace(/\/$/, "");
+    if (path.startsWith("/v2/") && intelligence) {
+      const endpoints = {
+        "/v2/addresses/search": "address",
+        "/v2/opportunities": "discover",
+        "/v2/feasibility/stress": "stress",
+        "/v2/feasibility/development": "development",
+      } as const;
+      const propertyRoute = /^\/v2\/properties\/(AU-\d{2}|NSW-\d{1,12})(\/planning)?$/.exec(path);
+      const action = propertyRoute ? propertyRoute[2] ? "planning" : "property" : endpoints[path as keyof typeof endpoints];
+      if (!action) return failure(404, "route_not_found", "The requested API route was not found.");
+      const method = action === "stress" || action === "development" ? "POST" : "GET";
+      if (method !== request.method) return failure(405, "method_not_allowed", "Use " + method + ".", { Allow: method });
+      const budget = url.searchParams.get("budget");
+      const input = method === "POST" ? readJson(request) : {
+        q: url.searchParams.get("q") ?? "",
+        suburb: url.searchParams.get("suburb") ?? "",
+        budget: budget === null ? undefined : Number(budget),
+        id: propertyRoute?.[1],
+      };
+      try {
+        return json(200, { data: await intelligence({ ...input, action }) });
+      } catch (error) {
+        if (error instanceof Error && "status" in error && "code" in error &&
+            typeof error.status === "number" && typeof error.code === "string") {
+          return failure(error.status, error.code, error.message);
+        }
+        return failure(503, "source_unavailable", "The research source is temporarily unavailable.");
+      }
+    }
     if (path === "/v1/market/benchmarks") {
       return request.method === "GET" ? await marketBenchmarks(url.searchParams, readBenchmarks)
         : failure(405, "method_not_allowed", "Use GET for market benchmarks.", { Allow: "GET" });

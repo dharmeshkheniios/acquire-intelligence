@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Acquire Property Intelligence Sandbox
-  version: 1.5.0
+  version: 2.0.0
   description: Researched NSW listing snapshots, assumption-based calculations and published postcode benchmarks. Money is in Australian dollars and rates are percentages.
 servers:
   - url: https://sandbox-zgwwwrb4wq-ts.a.run.app
@@ -12,6 +12,96 @@ security:
   - sandboxToken: []
     googleInvoker: []
 paths:
+  /v2/addresses/search:
+    get:
+      operationId: resolveNswAddress
+      summary: Resolve a numbered NSW street address against NSW Spatial Services
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: {type: string, maxLength: 120}
+          example: 30 Leura Road Orange
+      responses:
+        '200':
+          description: Address matches with stable IDs, coordinates and attribution
+  /v2/properties/{id}:
+    get:
+      operationId: getResearchProperty
+      summary: Get sourced facts, nearby sales and an as-is screening range when supported
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+          example: AU-01
+      responses:
+        '200':
+          description: Address, property facts, sales, price indication and existing scenario
+  /v2/properties/{id}/planning:
+    get:
+      operationId: checkNswPlanning
+      summary: Check zoning, EPI heritage, bushfire prone land and flood planning at the address point
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Layer results with check time and source URLs
+  /v2/opportunities:
+    get:
+      operationId: filterResearchListings
+      summary: Filter the published listing snapshot by suburb and advertised guide
+      parameters:
+        - name: suburb
+          in: query
+          schema: {type: string}
+        - name: budget
+          in: query
+          schema: {type: number, exclusiveMinimum: 0}
+      responses:
+        '200':
+          description: Sourced snapshot listings in order of advertised guide
+  /v2/feasibility/stress:
+    post:
+      operationId: stressResaleFeasibility
+      summary: Calculate combined resale, holding, interest and renovation downside
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [inputs]
+              properties:
+                inputs:
+                  type: object
+                  required: [purchase, resale, renovation, fixedCosts, sellingRate, loan, interestRate, months, monthlyHolding, saleDrop, renovationOverrun, extraMonths, rateRise]
+                  additionalProperties: {type: number, minimum: 0}
+      responses:
+        '200':
+          description: Base and downside revenue, costs, profit, return on cost and break-even
+  /v2/feasibility/development:
+    post:
+      operationId: screenDevelopmentFeasibility
+      summary: Calculate per-lot or per-dwelling break-even from user assumptions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [inputs]
+              properties:
+                inputs:
+                  type: object
+                  required: [acquisition, construction, professionalFees, contingencyRate, financeAndHolding, sellingRate, units, salePerUnit]
+                  additionalProperties: {type: number, minimum: 0}
+      responses:
+        '200':
+          description: Revenue, costs, profit, return on cost and break-even per unit
   /v1/market/benchmarks:
     get:
       operationId: getMarketBenchmarks

@@ -2,6 +2,23 @@
 
 The sandbox is a Firebase HTTPS function with a versioned API. Import [openapi.yaml](openapi.yaml) into an API client, or use the requests below. Send the bearer token from a trusted backend or an API testing tool.
 
+## Research API v2
+
+From a trusted Node.js backend, import the [Acquire client](../scripts/acquire-client.mjs). Supply the hosted base URL, application bearer token and a callback that mints a fresh Google identity token. Keep both credentials on the server.
+
+| Method | Path | Result |
+| --- | --- | --- |
+| GET | `/v2/addresses/search?q=30+Leura+Road+Orange` | Official NSW address, coordinates and canonical ID. Full numbered addresses are supported. |
+| GET | `/v2/properties/AU-01` | Listing facts and asking guide where known, dated source-linked sales, and a screening range where evidence supports one. |
+| GET | `/v2/properties/AU-01/planning` | NSW zoning, EPI heritage, bushfire and flood layer checks at the address point. Unavailable layers are identified. |
+| GET | `/v2/opportunities?suburb=Orange&budget=700000` | Filter and rank the published listing snapshot by asking guide. |
+| POST | `/v2/feasibility/stress` | Base and downside resale scenarios. |
+| POST | `/v2/feasibility/development` | Development or subdivision financial screening. |
+
+The sales release covers a curated Orange and Bathurst sample. The indicative range uses nearby recorded sales with matching bedrooms and bathrooms and similar land area. The API returns `null` when fewer than three records pass the close-match rules. Gemini reviews that evidence through the assessment endpoint. Planning results describe the address point. Confirm parcel boundaries and restrictions with the relevant council.
+
+## Existing integration routes
+
 | Method | Path | Result |
 | --- | --- | --- |
 | GET | `/v1/properties/search?q=30%20Leura%20Road%2C%20Orange` | Researched address matches and stable IDs. Search also accepts suburb, state and postcode. Pass `limit` to cap results and `catalog=demo` to search the synthetic catalogue. |

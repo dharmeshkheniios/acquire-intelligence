@@ -11,6 +11,7 @@ import { nextBenchmarkPublication } from "./benchmark-publication.ts";
 import { handleSandboxRequest } from "./sandbox.ts";
 import { initialProperties, type Property } from "../../app/data.ts";
 import { assessResearchProperty } from "./property-assessment.ts";
+import { executeIntelligence, IntelligenceError } from "./intelligence-api.ts";
 
 initializeApp();
 const sandboxToken = defineSecret("ACQUIRE_SANDBOX_TOKEN");
@@ -67,8 +68,41 @@ export const sandbox = onRequest({
     authorization: request.get("authorization"),
     contentType: request.get("content-type"),
     body: request.rawBody,
-  }, sandboxToken.value(), readBenchmarks, assessProperty);
+  }, sandboxToken.value(), readBenchmarks, assessProperty, executeIntelligence);
   response.set(result.headers).status(result.status).json(result.body);
+});
+
+export const propertyIntelligence = onCall({
+  region: "australia-southeast1", maxInstances: 3, timeoutSeconds: 35,
+}, async request => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in to use property intelligence.");
+  if (request.auth.token.email_verified !== true) throw new HttpsError("permission-denied", "Use a verified sign-in.");
+  const input = request.data;
+  if (!input || typeof input !== "object" || Array.isArray(input) ||
+    !["address", "property", "planning", "discover"].includes(input.action)) {
+    throw new HttpsError("invalid-argument", "Choose an available research operation.");
+  }
+  if (input.action === "address" || input.action === "planning") {
+    const doc = getFirestore().collection("researchLimits").doc(request.auth.uid);
+    await getFirestore().runTransaction(async transaction => {
+      const now = Date.now();
+      const current = (await transaction.get(doc)).data();
+      const active = typeof current?.start === "number" && current.start > now - 60_000;
+      const start = active ? current.start : now;
+      const count = active ? Math.max(0, Number(current?.count) || 0) : 0;
+      if (count >= 20) throw new HttpsError("resource-exhausted", "Wait a minute before making more research requests.");
+      transaction.set(doc, { start, count: count + 1 });
+    });
+  }
+  try {
+    return await executeIntelligence(input);
+  } catch (error) {
+    if (error instanceof IntelligenceError) {
+      throw new HttpsError(error.status === 404 ? "not-found" : "invalid-argument", error.message);
+    }
+    logger.warn("Property intelligence source unavailable", { action: input.action });
+    throw new HttpsError("unavailable", "The research source could not be reached. Try again.");
+  }
 });
 
 export const refreshNswBenchmarksOnRequest = onRequest({
