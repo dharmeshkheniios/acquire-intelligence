@@ -6,13 +6,13 @@ import type { Property } from "../../app/data.ts";
 import { seedEvidence } from "../../app/lib/evidence.ts";
 import { defaultResaleInputs, evidenceSummary, resale } from "../../app/lib/finance.ts";
 import { marketBenchmarkFor, rentBenchmarkFor, type BenchmarkSnapshot } from "../../app/lib/market-benchmarks.ts";
-import type { AssessmentResult, AssessmentSource, PropertyAssessment } from "../../app/lib/property-assessment.ts";
+import { removeSourceIdentifiers, type AssessmentResult, type AssessmentSource, type PropertyAssessment } from "../../app/lib/property-assessment.ts";
 import { researchPricing } from "./research-pricing.ts";
 import { readPropertyResearch } from "./property-research.ts";
 import type { PropertyResearch } from "../../app/lib/research.ts";
 
 const model = "gemini-3.5-flash";
-const promptVersion = 3;
+const promptVersion = 4;
 const leaseMs = 55_000;
 const failureCooldownMs = 60_000;
 
@@ -129,9 +129,7 @@ async function review(context: ReturnType<typeof assessmentContext>) {
     !Array.isArray(value.sourceIds) || !value.sourceIds.length || !value.sourceIds.every(id => ids.has(id))) {
     throw new Error("Gemini returned an invalid assessment");
   }
-  const commentary = (text: string) => text.replace(/ ?\(([^()]+)\)/g, (match, references: string) =>
-    references.split(",").every(id => ids.has(id.trim())) ? "" : match,
-  ).trim();
+  const commentary = (text: string) => removeSourceIdentifiers(text, ids);
   return {
     summary: commentary(value.summary), pricing: commentary(value.pricing),
     dueDiligence: value.dueDiligence.map(commentary), sourceIds: [...new Set(value.sourceIds)],

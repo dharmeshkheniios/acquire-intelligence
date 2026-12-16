@@ -4,6 +4,7 @@ import {development,stressFeasibility,matchSavedAddress} from "../app/lib/resear
 import {handleSandboxRequest} from "../functions/src/sandbox.ts";
 import {initialProperties} from "../app/data.ts";
 import {parseContactCsv} from "../app/lib/contact-import.ts";
+import {removeSourceIdentifiers} from "../app/lib/property-assessment.ts";
 
 test("research routes preserve private authentication, derive action from URL and validate methods",async()=>{
   const token = "a".repeat(40);
@@ -50,4 +51,11 @@ test("contact import handles quoted commas and skips existing emails and invalid
   assert.equal(imported.entries[0].name,"Agent, First");
   assert.equal(imported.entries[0].propertyId,"AU-01");
   assert.equal(imported.issues.length,2);
+});
+
+test("Gemini prose hides internal IDs while keeping source links in the structured result",()=>{
+  const ids=new Set(["sale-1","sale-2","sale-3","resale"]);
+  assert.equal(removeSourceIdentifiers("The properties located nearby at sale-1, sale-2, and sale-3 support the range (resale).",ids),
+    "The properties located nearby support the range.");
+  assert.equal(removeSourceIdentifiers("The price in sale-1 needs checking.",ids),"The price in the linked record needs checking.");
 });

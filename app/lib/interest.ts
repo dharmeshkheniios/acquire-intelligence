@@ -46,14 +46,17 @@ export const sheets = {
 export function priceBand(price:number,thresholds:number[]){
   return price<thresholds[0]?0:price<thresholds[1]?1:2;
 }
-export function parseSnapshot(raw:string):Sale[]{
+export function parseSnapshot(raw:string, coverage:"research sample"|"NSW"="research sample"):Sale[]{
   const items=JSON.parse(raw);
   if(!Array.isArray(items)||!items.length||new Set(items.map(s=>s.id)).size!==items.length||
     !items.every(s=>typeof s.id==="string" && /^\d+$/.test(s.id) && typeof s.address==="string" &&
-      ["Orange","Bathurst","South Bathurst"].includes(s.city) && Number.isInteger(s.price) && s.price>0 &&
-      Number.isFinite(s.lat)&&Number.isFinite(s.lng)&&s.lat< -33&&s.lat> -34&&s.lng>149&&s.lng<150 &&
+      (coverage==="NSW" ? typeof s.city==="string" && s.city.trim().length>0 && s.city.length<=80 :
+        ["Orange","Bathurst","South Bathurst"].includes(s.city)) && Number.isInteger(s.price) && s.price>0 &&
+      Number.isFinite(s.lat)&&Number.isFinite(s.lng) &&
+      (coverage==="NSW" ? s.lat< -27&&s.lat> -38&&s.lng>140&&s.lng<160 : s.lat< -33&&s.lat> -34&&s.lng>149&&s.lng<150) &&
       typeof s.month==="string" && Number.isInteger(s.beds) && Number.isInteger(s.baths) &&
-      (s.land===null || Number.isFinite(s.land)) && typeof s.url==="string" && /^https:\/\/[a-z0-9.-]+\.com\.au\//.test(s.url)))
+      (s.land===null || Number.isFinite(s.land)&&s.land>0) && typeof s.url==="string" &&
+      /^https:\/\/[a-z0-9.-]+\.(?:com|gov)\.au\//.test(s.url)))
     throw new Error("Invalid sales snapshot");
   return items;
 }

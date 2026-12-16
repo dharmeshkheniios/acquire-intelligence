@@ -1,7 +1,7 @@
 import React,{useState} from "react";
 import {Pencil,Trash2} from "lucide-react";
 import {money,type Contact,type Property} from "./data";
-import {agenda,ongoing,today,type Activity} from "./lib/activities";
+import {agenda,communication,ongoing,today,type Activity} from "./lib/activities";
 
 export default function FollowUps({properties,contacts,p,items,save,select,open}:{
   properties:Property[];contacts:Contact[];p:Property;items:Activity[];
@@ -14,6 +14,7 @@ export default function FollowUps({properties,contacts,p,items,save,select,open}
   const [only,limit]=useState(false);
   const [message,notify]=useState("");
   const offer=draft.type==="Offer";
+  const messageLog=communication(draft.type);
   const patch=(next:Partial<Activity>)=>{notify("");edit(d=>({...d,...next}))};
   const scope=items.filter(item=>!only||item.propertyId===p.id);
   const rows=agenda(scope,view,date);
@@ -22,18 +23,20 @@ export default function FollowUps({properties,contacts,p,items,save,select,open}
     if(!draft.title.trim())return notify("Enter the next action or offer terms.");
     const item={...draft,title:draft.title.trim(),id:draft.id||crypto.randomUUID()};
     save(old=>[item,...old.filter(x=>x.id!==item.id)]);
-    edit(blank);filter(ongoing(item)?"Open":"Completed");notify("Entry recorded. No message was sent.");
+    edit(blank);
+    filter(communication(item.type)?"Communications":ongoing(item)?"Open":"Completed");
+    notify(messageLog?"Communication logged.":"Entry recorded.");
   }
   return <>
     <div className="pagehead"><div><h1>Follow-ups & offers</h1>
-      <p className="muted">Track next steps, inspections and offers. Dates use Sydney time.</p></div>
+      <p className="muted">Track next steps, inspections, offers and communications. Dates use Sydney time.</p></div>
       <button className="btn" onClick={()=>open(p)}>View {p.address}</button>
     </div>
     <div className="detailgrid" style={{alignItems:"start"}}>
       <section className="panel">
         <div className="panelhead"><h2>Action list</h2>
           <select aria-label="Activity filter" value={view} onChange={e=>filter(e.target.value)}>
-            {["Open","Due now","Offers","Completed"].map(v=><option key={v} value={v}>{v} ({agenda(scope,v,date).length})</option>)}
+            {["Open","Due now","Offers","Communications","Completed"].map(v=><option key={v} value={v}>{v} ({agenda(scope,v,date).length})</option>)}
           </select>
         </div>
         <div className="panelbody stack">
@@ -54,7 +57,7 @@ export default function FollowUps({properties,contacts,p,items,save,select,open}
               <p className="my-2 break-words">{item.title}</p>
               <p className="muted small mb-3">{contact?contact.name+" · ":""}{item.status}</p>
               <div className="btns">
-                {!isOffer&&<button className="btn" onClick={()=>save(old=>old.map(a=>a.id===item.id?{...a,status:ongoing(a)?"Done":"Open"}:a))}
+                {!isOffer&&!communication(item.type)&&<button className="btn" onClick={()=>save(old=>old.map(a=>a.id===item.id?{...a,status:ongoing(a)?"Done":"Open"}:a))}
                   disabled={draft.id===item.id}>{ongoing(item)?"Mark complete":"Reopen"}</button>}
                 <button className="btn" onClick={()=>{edit(item);select(item.propertyId);notify("")}}><Pencil size={14}/> Edit</button>
                 <button className="iconbtn" aria-label={"Delete "+item.title} onClick={()=>{
@@ -67,12 +70,15 @@ export default function FollowUps({properties,contacts,p,items,save,select,open}
         </div>
       </section>
       <form onSubmit={submit} className="panel">
-        <div className="panelhead"><h2>{draft.id?"Edit entry":offer?"Record offer":"New action"}</h2></div>
+        <div className="panelhead"><h2>{draft.id?"Edit entry":offer?"Record offer":messageLog?"Log communication":"New action"}</h2></div>
         <div className="panelbody stack">
           <label>Property<select value={draft.propertyId} onChange={e=>{select(e.target.value);patch({propertyId:e.target.value,contactId:""})}}>
             {properties.map(x=><option key={x.id} value={x.id}>{x.address}, {x.city}</option>)}</select></label>
-          <label>Activity<select value={draft.type} onChange={e=>patch({type:e.target.value as Activity["type"],amount:0,status:e.target.value==="Offer"?"Draft":"Open"})}>
-            {["Follow-up","Inspection","Due diligence","Offer"].map(t=><option key={t}>{t}</option>)}</select></label>
+          <label>Activity<select value={draft.type} onChange={e=>{
+            const type=e.target.value as Activity["type"];
+            patch({type,amount:0,status:type==="Offer"?"Draft":communication(type)?"Done":"Open"});
+          }}>
+            {["Follow-up","Inspection","Due diligence","Offer","Call","SMS","Email"].map(t=><option key={t}>{t}</option>)}</select></label>
           <label>Contact<select value={draft.contactId} onChange={e=>patch({contactId:e.target.value})}>
             <option value="">No contact</option>
             {contacts.filter(c=>!c.propertyId||c.propertyId===draft.propertyId).map(c=><option key={c.id} value={c.id}>{c.name} · {c.role}</option>)}</select></label>
@@ -81,10 +87,11 @@ export default function FollowUps({properties,contacts,p,items,save,select,open}
             <label>Offer status<select value={draft.status} onChange={e=>patch({status:e.target.value as Activity["status"]})}>
               {["Draft","Sent","Accepted","Declined","Withdrawn"].map(t=><option key={t}>{t}</option>)}</select></label>
           </>}
-          <label>{offer?"Offer terms":"Next action"}<textarea required maxLength={500} rows={3} value={draft.title} onChange={e=>patch({title:e.target.value})}/></label>
-          <label>{offer?"Response due":"Due date"}<input className="field" type="date" required value={draft.date} onChange={e=>patch({date:e.target.value})}/></label>
-          <p className="note">For internal tracking only. Recording an offer leaves the purchase model and pipeline stage unchanged.</p>
-          <div className="btns"><button type="submit" className="btn primary">{draft.id?"Save changes":offer?"Record offer":"Add action"}</button>
+          <label>{offer?"Offer terms":messageLog?"Conversation summary":"Next action"}<textarea required maxLength={500} rows={3} value={draft.title} onChange={e=>patch({title:e.target.value})}/></label>
+          <label>{offer?"Response due":messageLog?"Contact date":"Due date"}<input className="field" type="date" required max={messageLog?date:undefined} value={draft.date} onChange={e=>patch({date:e.target.value})}/></label>
+          {messageLog&&<p className="note">Record a conversation or message that already took place.</p>}
+          {offer&&<p className="note">Recording an offer leaves the purchase model and pipeline stage unchanged.</p>}
+          <div className="btns"><button type="submit" className="btn primary">{draft.id?"Save changes":offer?"Record offer":messageLog?"Log communication":"Add action"}</button>
             {draft.id&&<button type="button" className="btn" onClick={()=>edit(blank)}>Cancel</button>}</div>
           <p role="status" className="note">{message}</p>
         </div>

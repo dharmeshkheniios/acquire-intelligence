@@ -114,9 +114,12 @@ export async function readPropertyResearch(id: string): Promise<PropertyResearch
     dwelling:property.type, sourceUrl:pricing?.listing.sourceUrl ?? null } : null;
   let saleSnapshot: string | null = null;
   let sales: PropertyResearch["sales"] = [];
-  const data = (await getFirestore().collection("interestMaps").doc("nsw-20261216-v1").get()).data();
+  const db = getFirestore();
+  // Operators can publish a rights-cleared research release without changing the map.
+  const published = (await db.collection("researchSales").doc("current").get()).data();
+  const data = published ?? (await db.collection("interestMaps").doc("nsw-20261216-v1").get()).data();
   if (data?.asOf && data.sales) {
-    const items = parseSnapshot(data.sales);
+    const items = parseSnapshot(data.sales, published ? "NSW" : "research sample");
     const asOf = Date.parse(data.asOf);
     if (Number.isFinite(asOf)) {
       const latest = items.filter(s => {

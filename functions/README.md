@@ -6,6 +6,8 @@ The sandbox is a Firebase HTTPS function with a versioned API. Import [openapi.y
 
 From a trusted Node.js backend, import the [Acquire client](../scripts/acquire-client.mjs). Supply the hosted base URL, application bearer token and a callback that mints a fresh Google identity token. Keep both credentials on the server.
 
+Partner websites can pass the approved research JSON from their own backend to `renderResearch(element, record, { brand })` for an embeddable report. Render only fields covered by the partner's data rights. The widget renders the property address, indicative range, asking guide and direct sale sources.
+
 | Method | Path | Result |
 | --- | --- | --- |
 | GET | `/v2/addresses/search?q=30+Leura+Road+Orange` | Official NSW address, coordinates and canonical ID. Full numbered addresses are supported. |
@@ -16,6 +18,8 @@ From a trusted Node.js backend, import the [Acquire client](../scripts/acquire-c
 | POST | `/v2/feasibility/development` | Development or subdivision financial screening. |
 
 The sales release covers a curated Orange and Bathurst sample. The indicative range uses nearby recorded sales with matching bedrooms and bathrooms and similar land area. The API returns `null` when fewer than three records pass the close-match rules. Gemini reviews that evidence through the assessment endpoint. Planning results describe the address point. Confirm parcel boundaries and restrictions with the relevant council.
+
+To prepare a rights-cleared sales release, run `node --experimental-strip-types scripts/validate-sales-release.mjs release.json` from the repository root. Supply `asOf` (YYYY-MM-DD), `provider`, `rightsReference` and `sales`. Each sale uses `id` (unique numeric string), `address`, `city`, `price` (AUD), `month` (e.g. Jun 2026), `url`, `beds`, `baths`, `land` (square metres or null), `lat` and `lng`. The validated output can be written by the project operator to `researchSales/current` in Firestore. This collection has no client write access. Confirm that the agreement covers in-app display, derived pricing and API use before publishing. The bundled research snapshot is used when there is no operator release.
 
 ## Existing integration routes
 
