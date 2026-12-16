@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Acquire Property Intelligence Sandbox
-  version: 1.4.0
+  version: 1.5.0
   description: Researched NSW listing snapshots, assumption-based calculations and published postcode benchmarks. Money is in Australian dollars and rates are percentages.
 servers:
   - url: https://sandbox-zgwwwrb4wq-ts.a.run.app
@@ -137,6 +137,53 @@ paths:
                               resalePrice: {type: number}
                               weeklyRent: {type: [number, 'null']}
                               source: {enum: [research_snapshot, synthetic_fixture]}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/properties/{propertyId}/assessment:
+    post:
+      operationId: assessResearchProperty
+      summary: Run or retrieve a Gemini review of a researched property
+      parameters:
+        - name: propertyId
+          in: path
+          required: true
+          schema: {type: string}
+          example: AU-01
+      responses:
+        '200':
+          description: Review with source figures and evidence confidence
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  meta: {$ref: '#/components/schemas/Metadata'}
+                  data:
+                    type: object
+                    required: [propertyId, model, assessedAt, evidenceConfidence, comparableSales, summary, pricing, dueDiligence, sourceIds, sources]
+                    properties:
+                      propertyId: {type: string}
+                      model: {type: string}
+                      assessedAt: {type: string, format: date-time}
+                      evidenceConfidence: {type: string}
+                      comparableSales: {type: integer}
+                      summary: {type: string}
+                      pricing: {type: string}
+                      dueDiligence: {type: array, items: {type: string}}
+                      sourceIds: {type: array, items: {type: string}}
+                      sources:
+                        type: array
+                        items:
+                          type: object
+                          required: [id, label, amount, observed, url]
+                          properties:
+                            id: {type: string}
+                            label: {type: string}
+                            amount: {type: number}
+                            observed: {type: string}
+                            url: {type: [string, 'null'], format: uri}
+        '409':
+          description: An assessment is in progress. Retry after the time in Retry-After.
         default: {$ref: '#/components/responses/Error'}
   /v1/feasibility:
     post:

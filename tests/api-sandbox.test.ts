@@ -5,6 +5,7 @@ import { marketBenchmarkFor } from "../app/lib/market-benchmarks.ts";
 
 import { bundledBenchmarks } from "../app/lib/market-benchmarks.seed.ts";
 import { nextBenchmarkPublication } from "../functions/src/benchmark-publication.ts";
+import type { AssessmentResult } from "../app/lib/property-assessment.ts";
 
 const token = "test_only_acquire_sandbox_token_00001";
 const authorization = `Bearer ${token}`;
@@ -97,6 +98,38 @@ test("real address search returns a stable ID and details expose the recorded so
   assert.equal(data.matchedRentBenchmark.medianWeekly, 580);
   assert.equal(data.owner, undefined);
   assert.equal(data.notes, undefined);
+});
+
+test("Gemini assessments require private authentication and a researched property", async () => {
+  const path = "/v1/properties/AU-01/assessment";
+  const expected = {
+    propertyId: "AU-01", model: "gemini-3.5-flash", assessedAt: "2026-10-24T00:00:00.000Z",
+    evidenceConfidence: "Insufficient evidence", comparableSales: 0,
+    summary: "The evidence is limited.", pricing: "Review comparable sales.",
+    dueDiligence: ["Inspect the property.", "Verify recent sales."], sourceIds: ["guide"], sources: [],
+  };
+  let result: AssessmentResult = { status: "ready", assessment: expected };
+  let calls = 0;
+  const assess = async (property: { id: string }) => {
+    assert.equal(property.id, expected.propertyId);
+    calls += 1;
+    return result;
+  };
+  const request = (overrides?: Partial<SandboxRequest>) => handleSandboxRequest(
+    { path, method: "POST", authorization, ...overrides }, token, undefined, assess,
+  );
+  assert.equal((await request({ authorization: "" })).status, 401);
+  assert.equal((await request({ method: "GET" })).status, 405);
+  assert.equal((await request({ path: "/v1/properties/DEMO-01/assessment" })).status, 404);
+  assert.equal(calls, 0);
+  assert.deepEqual((await request()).body, {
+    data: expected,
+    meta: { dataset: "acquire-research-v1", dataOrigin: "manual_listing_snapshot", currency: "AUD" },
+  });
+  result = { status: "pending" };
+  assert.equal((await request()).headers["Retry-After"], "5");
+  result = { status: "unavailable" };
+  assert.equal((await request()).status, 503);
 });
 
 test("real feasibility shares the website's calculation and attributes supplied assumptions", async () => {

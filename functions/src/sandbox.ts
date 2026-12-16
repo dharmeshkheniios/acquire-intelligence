@@ -1,10 +1,11 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { initialProperties, type Property } from "../../app/data.ts";
 import { demoWorkspace } from "../../app/lib/demo-workspace.ts";
-import { seedEvidence } from "../../app/lib/evidence.ts";
+import type { AssessmentResult } from "../../app/lib/property-assessment.ts";
 import { defaultResaleInputs, rental, resale, type RentalInputs, type ResaleInputs } from "../../app/lib/finance.ts";
 import { benchmarkAreas, lastBenchmarkRefresh, marketBenchmarkFor, rentBenchmarkFor, type BenchmarkSnapshot } from "../../app/lib/market-benchmarks.ts";
 import { bundledBenchmarks } from "../../app/lib/market-benchmarks.seed.ts";
+import { researchPricing } from "./research-pricing.ts";
 
 export type SandboxRequest = {
   method: string;
@@ -32,6 +33,7 @@ const maxBodyBytes = 16 * 1024;
 const money = [0, 1_000_000_000] as const;
 type FieldRule = readonly [number, number] | readonly [string, ...string[]];
 type ReadBenchmarks = () => Promise<BenchmarkSnapshot>;
+type AssessProperty = (property: Property) => Promise<AssessmentResult>;
 
 const resaleRules = {
   price: money, sale: money, repairs: money, fixedCosts: money,
@@ -150,25 +152,6 @@ async function propertyMarketContext(property: Property, readBenchmarks: ReadBen
     marketBenchmarkCheckedAt: snapshot.checkedAt,
     marketBenchmarkRefreshedAt: lastBenchmarkRefresh(snapshot),
   };
-}
-
-function researchPricing(property: Property) {
-  const evidence = seedEvidence[property.id] ?? [];
-  const listing = evidence.find(item => item.kind === "Listing price" && item.value === property.price);
-  const reference = evidence.find(item => item.kind === "Market reference" && item.value === property.arv);
-  const sourceUrl = listing?.url ?? /Source: (https:\/\/\S+)$/.exec(property.notes)?.[1] ?? null;
-  return {
-    listing: { amount: property.price, kind: "advertised_guide", observedAt: property.date, sourceUrl },
-    resale: {
-      amount: property.arv,
-      kind: "scenario_assumption",
-      basis: "broad_area_reported_sales",
-      sourceUrl: reference?.url ?? null,
-    },
-    renovationAllowance: property.repairs,
-    otherCosts: property.other,
-    evidence: evidence.map(({ kind, address, value, date, url, note }) => ({ kind, address, value, date, url, note })),
-  } as const;
 }
 
 async function propertyDetails(id: string, readBenchmarks: ReadBenchmarks) {
@@ -291,6 +274,7 @@ export async function handleSandboxRequest(
   request: SandboxRequest,
   token: string | undefined,
   readBenchmarks: ReadBenchmarks = async () => bundledBenchmarks,
+  assessProperty?: AssessProperty,
 ) {
   if (!token || !tokenPattern.test(token)) {
     return failure(503, "sandbox_unavailable", "Sandbox authentication has not been configured.");
@@ -310,6 +294,17 @@ export async function handleSandboxRequest(
     if (path === "/v1/properties/search") {
       return request.method === "GET" ? search(url.searchParams)
         : failure(405, "method_not_allowed", "Use GET for property search.", { Allow: "GET" });
+    }
+    const assessment = /^\/v1\/properties\/([A-Za-z0-9-]+)\/assessment$/.exec(path);
+    if (assessment) {
+      if (request.method !== "POST") return failure(405, "method_not_allowed", "Use POST for assessments.", { Allow: "POST" });
+      const { property, catalogue } = requireProperty(assessment[1]);
+      if (catalogue !== "research") return failure(404, "property_not_found", "Assessments cover researched listings.");
+      const result = await assessProperty?.(property);
+      if (result?.status === "ready") return success(result.assessment, catalogue);
+      return result?.status === "pending"
+        ? failure(409, "assessment_in_progress", "Gemini is assessing this property. Try again shortly.", { "Retry-After": "5" })
+        : failure(503, "assessment_unavailable", "Gemini assessment is temporarily unavailable.", { "Retry-After": "60" });
     }
     const details = /^\/v1\/properties\/([A-Za-z0-9-]+)$/.exec(path);
     if (details) {

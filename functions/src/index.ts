@@ -2,13 +2,15 @@ import { initializeApp } from "firebase-admin/app";
 import { getFirestore, type DocumentReference } from "firebase-admin/firestore";
 import { logger } from "firebase-functions";
 import { defineSecret } from "firebase-functions/params";
-import { onRequest } from "firebase-functions/v2/https";
+import { HttpsError, onCall, onRequest } from "firebase-functions/v2/https";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { benchmarkDocument, benchmarkOperators, benchmarkRefreshRequests, type BenchmarkSnapshot } from "../../app/lib/market-benchmarks.ts";
 import { bundledBenchmarks } from "../../app/lib/market-benchmarks.seed.ts";
 import { fetchNswBenchmarks } from "./nsw-benchmarks.ts";
 import { nextBenchmarkPublication } from "./benchmark-publication.ts";
 import { handleSandboxRequest } from "./sandbox.ts";
+import { initialProperties, type Property } from "../../app/data.ts";
+import { assessResearchProperty } from "./property-assessment.ts";
 
 initializeApp();
 const sandboxToken = defineSecret("ACQUIRE_SANDBOX_TOKEN");
@@ -27,13 +29,37 @@ async function readBenchmarks(): Promise<BenchmarkSnapshot> {
   return bundledBenchmarks;
 }
 
+async function assessProperty(property: Property) {
+  try {
+    return await assessResearchProperty(property, await readBenchmarks());
+  } catch {
+    logger.error("Could not access the property assessment cache", { propertyId: property.id });
+    return { status: "unavailable" } as const;
+  }
+}
+
+export const evaluateProperty = onCall({
+  region: "australia-southeast1",
+  maxInstances: 2,
+  timeoutSeconds: 45,
+}, async request => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in to use Gemini assessments.");
+  if (request.auth.token.email_verified !== true) {
+    throw new HttpsError("permission-denied", "Use a verified sign-in to run a Gemini assessment.");
+  }
+  const id = request.data?.propertyId;
+  const property = typeof id === "string" && initialProperties.find(item => item.id === id);
+  if (!property) throw new HttpsError("not-found", "Gemini assessments cover researched listings.");
+  return assessProperty(property);
+});
+
 export const sandbox = onRequest({
   region: "australia-southeast1",
   invoker: "private",
   secrets: [sandboxToken],
   minInstances: 0,
   maxInstances: 1,
-  timeoutSeconds: 20,
+  timeoutSeconds: 45,
 }, async (request, response) => {
   const result = await handleSandboxRequest({
     method: request.method,
@@ -41,7 +67,7 @@ export const sandbox = onRequest({
     authorization: request.get("authorization"),
     contentType: request.get("content-type"),
     body: request.rawBody,
-  }, sandboxToken.value(), readBenchmarks);
+  }, sandboxToken.value(), readBenchmarks, assessProperty);
   response.set(result.headers).status(result.status).json(result.body);
 });
 

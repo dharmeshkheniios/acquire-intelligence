@@ -3,6 +3,8 @@ import React,{createContext,useContext,useEffect,useRef,useState} from "react";
 import {FirebaseError,initializeApp,getApps,getApp} from "firebase/app";
 import {getAuth,GoogleAuthProvider,onAuthStateChanged,signInWithEmailAndPassword,signInWithPopup,createUserWithEmailAndPassword,signOut,User} from "firebase/auth";
 import {getFirestore,doc,getDoc,onSnapshot,serverTimestamp,setDoc,type Timestamp} from "firebase/firestore";
+import {getFunctions,httpsCallable} from "firebase/functions";
+import type {AssessmentResult} from "./property-assessment";
 import {demoStorageKey,demoWorkspace,type WorkspaceData} from "./demo-workspace";
 import {benchmarkDocument,benchmarkOperators,benchmarkRefreshRequests,type BenchmarkSnapshot} from "./market-benchmarks";
 import {bundledBenchmarks} from "./market-benchmarks.seed";
@@ -21,6 +23,13 @@ type Cloud={
 };
 const Ctx=createContext<Cloud>({uid:null,verifiedEmail:null,mode:"local",error:()=>{},toggleDemo:()=>{},resetDemo:()=>{},benchmarks:bundledBenchmarks});
 export const useWorkspace=()=>useContext(Ctx);
+export async function evaluateResearchProperty(propertyId: string): Promise<AssessmentResult> {
+ if (!app || !auth?.currentUser) throw new Error("Sign in to use Gemini assessments.");
+ const evaluate = httpsCallable<{propertyId:string},AssessmentResult>(
+  getFunctions(app,"australia-southeast1"),"evaluateProperty",{timeout:50_000},
+ );
+ return (await evaluate({propertyId})).data;
+}
 export function CloudGate({children}:{children:React.ReactNode}){
  const [user,U]=useState<User|null>(null),[ready,R]=useState(!auth),[email,E]=useState(""),[password,P]=useState(""),[register,Register]=useState(false),[err,Err]=useState("");
  const [busy,setBusy]=useState<"email"|"google"|null>(null);

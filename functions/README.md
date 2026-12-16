@@ -6,6 +6,7 @@ The sandbox is a Firebase HTTPS function with a versioned API. Import [openapi.y
 | --- | --- | --- |
 | GET | `/v1/properties/search?q=30%20Leura%20Road%2C%20Orange` | Researched address matches and stable IDs. Search also accepts suburb, state and postcode. Pass `limit` to cap results and `catalog=demo` to search the synthetic catalogue. |
 | GET | `/v1/properties/AU-01` | 30 Leura Road's listing facts, sources, pricing assumptions and applicable postcode benchmarks. |
+| POST | `/v1/properties/AU-01/assessment` | Gemini's review of pricing evidence, confidence and due diligence based on the researched property snapshot. |
 | POST | `/v1/feasibility` | Resale or rental calculation, effective inputs, input provenance and postcode market context. |
 | GET | `/v1/market/benchmarks?postcode=2800` | Published postcode sale and rental benchmarks, quartiles, sample counts, reporting periods and source links. Omit `postcode` for all three areas. |
 
@@ -28,6 +29,7 @@ $id = $match.data.results[0].id
 Invoke-RestMethod "$base/v1/properties/$id" -Headers $headers
 $model = @{ propertyId = $id; strategy = "resale" } | ConvertTo-Json
 Invoke-RestMethod "$base/v1/feasibility" -Method Post -Headers $headers -ContentType application/json -Body $model
+Invoke-RestMethod "$base/v1/properties/$id/assessment" -Method Post -Headers $headers
 ```
 
 For the smoke test, set `ACQUIRE_SANDBOX_URL` to the base URL, `ACQUIRE_GOOGLE_ID_TOKEN` to the Google ID token, and `ACQUIRE_SANDBOX_TOKEN` to the sandbox token. For an automated integration, use a Google identity authorized for the sandbox and mint an ID token whose audience is the hosted base URL. [Google Cloud invocation authentication](https://docs.cloud.google.com/functions/docs/securing/authenticating)
@@ -96,6 +98,12 @@ The update function uses its own Cloud Run IAM authorization. Website reloads an
 Property details and feasibility include `marketBenchmark` and `matchedRentBenchmark`. A rent match requires the same postcode, dwelling type and bedroom group. A missing match returns null. Market figures are comparison points for the area. To use a published rent median in a calculation, pass it explicitly as `assumptions.weeklyRent`.
 
 The dashboard's normal research portfolio contains manually recorded NSW listing snapshots and editable assumptions. Its evidence register keeps reported sales and published current-value estimates as separate categories. An explicitly selected comparable median or estimate can be copied into a sale scenario. Firebase Authentication identifies users and Firestore stores their workspace edits.
+
+## Gemini property assessment
+
+Open a researched property on the website and choose **Assess with Gemini**, or send the private assessment request above. The website callable requires a verified Firebase sign-in. Both routes send the same published property facts, evidence amounts and market aggregates to Gemini. The model receives no workspace notes, contacts, documents, account identifiers, exact street address or links. The returned source links and evidence confidence come from Acquire's own records. The review describes price support, evidence gaps and checks to make before relying on a scenario. It cannot supply an independent valuation.
+
+The Firebase functions use Application Default Credentials to access the Vertex AI pay-as-you-go endpoint with `gemini-3.5-flash`. Enable `aiplatform.googleapis.com` in the Firebase project and give the function runtime identity `aiplatform.endpoints.predict`. Firebase stores a shared assessment for each property and reuses it until its inputs or model configuration change. The private route returns `409` while an assessment is running and `503` when Gemini is unavailable. Assessment requests read the published NSW snapshot and leave benchmark refresh under operator control. [Gemini model documentation](https://docs.cloud.google.com/gemini/platform/models/gemini/3-5-flash)
 
 Resale profit is assumed sale price minus purchase, renovation, fixed costs, purchase percentage costs and selling percentage costs. ROI is profit divided by total cost. The rental calculation takes assumed weekly rent, subtracts vacancy and operating expenses, then subtracts interest-only or amortised debt service. These calculations describe scenarios from their inputs.
 
