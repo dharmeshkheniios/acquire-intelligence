@@ -194,7 +194,7 @@ export function CloudBadge(){
   {mode==="cloud"&&<button className="btn" onClick={()=>auth&&signOut(auth)}>Sign out</button>}
  </div>;
 }
-export function useStored<K extends keyof WorkspaceData>(key:K,initial:WorkspaceData[K]):[WorkspaceData[K],React.Dispatch<React.SetStateAction<WorkspaceData[K]>>]{
+export function useStored<K extends keyof WorkspaceData>(key:K,initial:WorkspaceData[K]):[WorkspaceData[K],React.Dispatch<React.SetStateAction<WorkspaceData[K]>>,boolean]{
  const {uid,mode,error}=useWorkspace();
  const initialRef=useRef(mode==="demo"?demoWorkspace[key]:initial);
  const storageKey=mode==="demo"?demoStorageKey(uid,key):"acquire-project-"+key;
@@ -202,5 +202,5 @@ export function useStored<K extends keyof WorkspaceData>(key:K,initial:Workspace
  useEffect(()=>{let cancelled=false;R(false);dirty.current=false;V(initialRef.current);if(mode==="cloud"&&uid&&db){getDoc(doc(db,"users",uid,"workspace",key)).then(s=>{if(!cancelled){if(s.exists())V(s.data().value as WorkspaceData[K]);R(true)}}).catch(()=>{if(!cancelled){errRef.current("Cloud read failed. Workspace data was not loaded; changes will not be saved.");R(false)}})}else{try{const s=localStorage.getItem(storageKey);if(s)V(JSON.parse(s))}catch{}R(true)}return()=>{cancelled=true}},[key,uid,mode,storageKey]);
  const set:React.Dispatch<React.SetStateAction<WorkspaceData[K]>>=(value)=>{if(!ready){errRef.current("Workspace is loading. Please retry in a moment.");return}dirty.current=true;V(value)};
  useEffect(()=>{if(!ready||!dirty.current)return;dirty.current=false;if(mode==="cloud"&&uid&&db){setDoc(doc(db,"users",uid,"workspace",key),{value:v,updatedAt:Date.now()}).catch(()=>errRef.current("Cloud save failed. Changes remain in this session; please retry."))}else try{localStorage.setItem(storageKey,JSON.stringify(v))}catch{errRef.current("Local storage save failed.")}},[v,ready,mode,uid,key,storageKey]);
- return [v,set];
+ return [v,set,ready];
 }

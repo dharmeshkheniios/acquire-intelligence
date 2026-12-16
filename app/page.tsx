@@ -21,8 +21,8 @@ export default function Root(){return <CloudGate><Home/></CloudGate>}
 function Home(){
  const {mode,toggleDemo,resetDemo}=useWorkspace();
  const isDemo=mode==="demo";
- const [properties,setProperties]=useStored("acquire-au-properties-v1",initialProperties);
- const [activities,setActivities]=useStored("activities",[]);
+ const [properties,setProperties,propertiesReady]=useStored("acquire-au-properties-v1",initialProperties);
+ const [activities,setActivities,activitiesReady]=useStored("activities",[]);
  const due=agenda(activities,"Due now",today()).length;
  const [watch,setWatch]=useStored("acquire-au-watch-v1",[]);
  const [contacts,setContacts]=useStored("acquire-au-contacts-v1",initialContacts);
@@ -60,7 +60,7 @@ function Home(){
  <section className="content">
  {isDemo&&<div className="callout mb-4" role="status">Demo workspace · Property records are fictional. NSW market benchmarks are published postcode data. Edits are saved in this browser.</div>}
  {page==="Interest map"&&!isDemo&&p&&<InterestMap property={p} properties={properties} select={S} watch={watch.includes(p.id)} toggle={()=>toggle(p.id)} open={()=>open(p)} plan={()=>go("Follow-ups")}/>}
- {page==="Follow-ups"&&p&&<FollowUps properties={properties} contacts={contacts} p={p} items={activities} save={setActivities} select={S} open={open}/>}
+ {page==="Follow-ups"&&p&&(activitiesReady&&propertiesReady?<FollowUps properties={properties} contacts={contacts} p={p} items={activities} save={setActivities} select={S} open={open}/>:<p role="status">Loading your actions…</p>)}
  {page==="Intelligence"&&<Intelligence properties={properties} selected={selected} onSelect={S} openProperty={open}/>}
  {page==="Overview"&&<><Header title="Investment overview" sub="Monitor your opportunities and take the next step toward your next acquisition.">{!isDemo&&<button className="btn" onClick={toggleDemo}>Open demo workspace</button>}{mapButton}<button className="btn" onClick={()=>go("Intelligence")}><SlidersHorizontal size={16}/> Investment intelligence</button><button className="btn" onClick={()=>go("Performance")}><ChartNoAxesCombined size={16}/> View performance</button><button className="btn primary" onClick={newProperty}><Plus size={17}/> Add opportunity</button></Header>
  <div className="stats"><Stat label="Active opportunities" value={String(active.length)} sub={ranked.filter(x=>x.stage==="Qualified").length+" qualified for review"} icon={Target}/><Stat label="Projected net profit" value={short(projected)} sub="Before verification · active pipeline" icon={TrendingUp}/><Stat label="Capital required" value={short(capital)} sub="Estimated total acquisition costs" icon={Wallet}/><Stat label="Realized profit" value={short(realized)} sub={closed.length+" recorded closed transactions"} icon={Landmark}/></div>

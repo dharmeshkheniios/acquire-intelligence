@@ -1,6 +1,3 @@
-.sidebar{overflow-y:auto}
-.sidebar .nav,.sidebar .sidefoot{flex-shrink:0}
-.im .pagehead,.pagehead{flex-wrap:wrap}
 .im-top,.im-bands,.im-top label,.im-bands button,.im-rows button,.im-detail div,.im-detail a,.im-scale{display:flex;align-items:center;gap:10px}
 .im-top,.im-bands{padding:14px 18px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
 .im-top label{flex-direction:row;white-space:nowrap;font-size:13px}
@@ -23,7 +20,7 @@
 .im-canvas .im-dot[aria-pressed=true],.im-canvas .im-dot:hover{outline:3px solid var(--tone);outline-offset:2px;z-index:2}
 .im-canvas .im-dot:focus-visible{outline:3px solid #12382e;outline-offset:3px}
 .im-canvas .im-pin{background:#102f28;color:#d5ee85;height:34px;width:34px}
-.im-pin span{position:absolute;bottom:38px;margin-left:15px;transform:translateX(-50%);background:#102f28;color:white;font-size:12px;white-space:nowrap;padding:5px 9px;border-radius:6px;pointer-events:none}
+.im-pin span{position:absolute;bottom:46px;margin-left:15px;transform:translateX(-50%);background:#102f28;color:white;font-size:12px;white-space:nowrap;padding:5px 9px;border-radius:6px;pointer-events:none}
 .im-tools,.im-scale{position:absolute;z-index:3;background:white;border-radius:8px;box-shadow:0 2px 12px #16393424}
 .im-tools{right:12px;bottom:14px;display:grid}
 .im-tools button{padding:11px;border-bottom:1px solid var(--line)}
@@ -62,5 +59,4 @@
   .im-canvas{min-height:330px}.im-blob{width:106px}
   .im-detail{padding:14px}
   .im .btns{gap:6px}
-  .topbar .breadcrumbs{white-space:nowrap}
 }

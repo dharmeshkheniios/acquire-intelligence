@@ -45,14 +45,26 @@ function Canvas({subject,rows,extent,sheet,selected,pick}:{
     return {left:w/2+dx+(x-map.x)*scale,top:h/2+dy-(y-map.y)*scale};
   };
   const pin=screen(subject);
+  const offset=Math.max(-pin.left+75,Math.min(0,w-pin.left-75));
   const occupied=[pin];
+  function overlaps(p:typeof pin){
+    if(occupied.some(o=>Math.hypot(o.left-p.left,o.top-p.top)<39))return true;
+    if(Math.abs(pin.left+offset-p.left)<91&&Math.abs(pin.top-45-p.top)<34)return true;
+    return p.left>w-73&&p.top>h-154 || p.top>h-62&&p.left<168;
+  }
   const markers=rows.map(row=>{
     const pt=screen(row);
     let label=pt;
     // Displace overlapping buttons only. Keep price halos at their true coordinates.
-    for(let i=0;i<120 && occupied.some(o=>Math.hypot(o.left-label.left,o.top-label.top)<35);i++){
-      const r=36+Math.floor(i/12)*17,t=i*Math.PI/6;
-      label={left:pt.left+r*Math.cos(t),top:pt.top+r*Math.sin(t)};
+    if(pt.left>0&&pt.top>0&&pt.left<w&&pt.top<h&&overlaps(pt)){
+      for(let i=0;i<180;i++){
+        const r=13+Math.floor(i/18)*13,t=i*Math.PI/9;
+        const pos={left:pt.left+r*Math.cos(t),top:pt.top+r*Math.sin(t)};
+        if(pos.left>22&&pos.left<w-22&&pos.top>22&&pos.top<h-22&&!overlaps(pos)){
+          label=pos;
+          break;
+        }
+      }
     }
     occupied.push(label);
     return {row,pt,label};
@@ -105,7 +117,7 @@ function Canvas({subject,rows,extent,sheet,selected,pick}:{
         title={row.address+" · "+money(row.price)} aria-label={"Show "+row.address+" "+short(row.price)}
         aria-pressed={row.id===selected} onClick={()=>pick(row)} style={{...swatch(row.band),...label}}>{row.number}</button>)}
       <button className="im-pin" style={pin} onClick={reset} aria-label={"Fit sales around "+subject.address}>
-        <House size={17}/><span style={{left:Math.max(-pin.left+75,Math.min(0,w-pin.left-75))}}>{subject.address}</span>
+        <House size={17}/><span style={{left:offset}}>{subject.address}</span>
       </button>
       <div className="im-tools">
         <button aria-label="Zoom in" disabled={scale>=base*6} onClick={()=>change(1.45)}><Plus size={17}/></button>
@@ -121,7 +133,7 @@ export default function InterestMap(props:Props){
   const {property:p,properties,select,watch,toggle,open,plan}=props;
   const [snapshot,set]=useState<Awaited<ReturnType<typeof loadMapSales>>>();
   const [error,failed]=useState(false),[attempt,retry]=useState(0);
-  const [ev,save]=useStored("evidence",seedEvidence);
+  const [ev,save,ready]=useStored("evidence",seedEvidence);
   const [radius,range]=useState(0),[band,filter]=useState(-1),[selected,pick]=useState("");
   const [same,match]=useState(false);
   useEffect(()=>{
@@ -181,7 +193,7 @@ export default function InterestMap(props:Props){
               <h2>{active.address}, {active.city}</h2>
               <p>{distanceLabel(active.metres)} away · {active.beds} bed · {active.baths} bath{active.land?" · "+active.land+" m²":""}</p>
               <div><a href={active.url} target="_blank" rel="noreferrer">Sale source <ExternalLink size={13}/></a>
-                <button disabled={saved} onClick={()=>save(prev=>({...prev,[p.id]:[...(prev[p.id]??[]),saleEvidence(active,snapshot.asOf)]}))}>
+                <button disabled={!ready||saved} onClick={()=>save(prev=>({...prev,[p.id]:[...(prev[p.id]??[]),saleEvidence(active,snapshot.asOf)]}))}>
                   {saved?"In evidence":"Add to evidence"}</button></div>
             </div>
             <h3>{rows.length} {rows.length===1?"sale":"sales"} · nearest first</h3>

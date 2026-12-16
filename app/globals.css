@@ -33,3 +33,16 @@
   background: var(--line);
   content: "";
 }
+.sidebar{overflow-y:auto}
+.sidebar .nav,.sidebar .sidefoot{flex-shrink:0}
+.pagehead{flex-wrap:wrap}
+@media(max-width:1050px){
+  .topright .demo,.topright .avatar{display:none}
+}
+@media(max-width:760px){
+  .topright .cloudstatus{display:none}
+  .topright .btn{font-size:12px;padding:8px 10px}
+  .topbar .breadcrumbs{min-width:0}
+  .topbar .breadcrumbs b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .topright{flex-shrink:0}
+}
